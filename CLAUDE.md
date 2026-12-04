@@ -11648,6 +11648,165 @@ granted in the side panel is refused with the same message the agent gets.
     **a key that is unique because it is long is the ref falsifier wearing a
     different hat.**
 
+120. **THE FIRST TASK-SUCCESS MEASUREMENT THIS PROJECT HAS EVER HAD — 12 of 12
+    — AND EVERY DEFECT IT FOUND WAS INVISIBLE TO ALL FOUR PRESENCE RULERS.**
+    `docs/OPEN.md` item 11 was the only measurement debt with no instrument:
+    presence (#105), findability (#106), name correctness (#108) and Mind2Web
+    recall (#73) all ask whether an element SURVIVED, and none asks whether a
+    model then SUCCEEDS with what we give it. #75 tried on Mind2Web and the
+    substrate defeated it. ComponentBench fixes all three substrate failures by
+    construction, and the arm built against it was cut off by a weekly rate
+    limit at 2 of 12. This is the completed run.
+
+    | | |
+    |---|---|
+    | episodes | **12 of 12**, 4/4 antd, 4/4 mantine, 4/4 MUI |
+    | tool calls | median **4**, range 2–7, total 47 |
+    | budget exhaustions (cap 20) | **0** |
+    | refusals | 1 — a screenshot, correctly denied by the pinned action space |
+    | oracle | the benchmark's own DOM success banner, never a self-report |
+
+    **IT IS A PILOT AND THE PAPER SAYS SO FOUR WAYS**, none of which is
+    negotiable: twelve episodes is not a rate; the CLI shim drops the tool-call
+    ergonomics a real session has; the published 83.1%/48.9% numbers' `NODE_ENV`
+    is unestablished and is a question for the authors; and our oracle is one
+    `query_elements` where a published arm spends its own calls deciding whether
+    it is done. **And the call column is an upper bound on TURNS** — the shim is
+    one tool call per process, so it counts round trips the agent could not
+    batch, which by #38's own argument is the quantity that matters. An agent
+    said so unprompted: `browser_batch` would have made the calendar task 2 calls
+    rather than 4.
+
+    **TWO HARNESS DEFECTS INFLATED OUR OWN NUMBERS BEFORE THEY WERE FOUND, which
+    is why the partial run is quarantined rather than merged.**
+    - **A hand-rolled YAML reader truncated 29% of the goals it handed an
+      agent.** Found by an episode failing honestly: told to edit a cell `to
+      “M.` — the instruction stopping mid-string — the agent refused to guess a
+      surname on the grounds that a lucky hit would write a false success into
+      the benchmark. `parse_tasks`'s docstring justified a line reader because
+      the files are machine generated and the fields are scalars at a known
+      indentation. True while it only COUNTED fields; false the moment it fed an
+      agent its INSTRUCTION. Measured against PyYAML as an oracle over the whole
+      checkout, three classes broke it — folded scalars lost their continuation
+      (**81 of the 278-task subset, 29.1%**), quoted scalars kept a trailing
+      quote (438 of 3,822), and block scalars were flattened to one line, those
+      being the "enter this Python exactly (including indentation)" tasks where
+      **the whitespace IS the answer**. Fixing the first two by hand took the
+      oracle 438 → 58 and the third is chomping indicators, which is a YAML
+      parser. It is one now, with a REFUSAL as the fallback rather than a second
+      parser. **0 mismatches over 3,822 tasks**; the subset's truncated goals
+      81 → 0; that episode passes in 4 calls. CB1 plants all three shapes and
+      **the block case is the worst of them — the goal arrives as the literal
+      string `|-`**, the YAML indicator itself.
+    - **The oracle was asked once, synchronously, and only after an ACT.** A
+      React re-render that had not painted read as not-done and nothing ever
+      said otherwise, because an observation did not consult it at all. An agent
+      cleared a search box on call 2, the page rendered its completion banner,
+      and calls 3, 4 and 5 carried that banner's text back verbatim while
+      `status` still said false. Now consulted after every call with a bounded
+      window after an action (#55's shape). **That task went 5 calls → 2**,
+      verified on the exact episode.
+
+    **AND THE ARM'S OWN ACCOUNTING LOST THE CALL THAT DECIDED AN EPISODE.** The
+    smoke run reported `calls: 4` with three logged and a `success` attributable
+    to none of them: the counter was incremented before the tool ran and the log
+    entry written after `_as_text()` and the oracle, so anything raising in
+    between kept the count and lost the entry. Reproduced in isolation (`calls =
+    4, len(log) = 3, success = True`, the artefact's shape exactly) before being
+    fixed. **A benchmark harness whose log is a sample of its own counter is
+    PRINCIPLES 16 in the place it costs most.** The daemon is also serial BY
+    CONSTRUCTION now — it owns one tab, so a second `start` refuses and names
+    what is open, verified firing on a slice task with end-then-start as the
+    control.
+
+    **THREE SILENT WRONG ANSWERS IN THE PRODUCT, ALL FOUND BY RUNNING AND ALL
+    REPRODUCED BEFORE BEING TOUCHED.**
+    - **A false `NO EFFECT` on a click that sorted a table.** The guard reads six
+      ARIA attributes and `aria-sort` was not one, while the other three signals
+      are blind here by construction: the URL does not move, a sort REORDERS rows
+      so the element count is unchanged, and `txt` is innerText's LENGTH, which a
+      permutation leaves identical. Fixture: before and after come back
+      byte-identical (`{n:16, txt:15, st:''}`) while `aria-sort` goes
+      `none → ascending`. **The cost is asymmetric, which is why it matters: a
+      false negative invites a retry, and a second click on a sort toggle cycles
+      ascending → descending and UNDOES a correct answer.** Widened to ARIA's own
+      state category plus `aria-sort`/`aria-valuenow`/`aria-valuetext` — a slider
+      changes no text anywhere on the page. W20d/W20e fail against the pre-fix
+      list; W20/W20b/W20c pass in both arms, the inert-button control among them.
+      **Both new checks failed first for a reason worth keeping**: the fixture
+      stamped mmids on `input,button` only, so the header and the slider got none
+      and `_clickEffectPage` found no element — which reads as `st: ''` on BOTH
+      sides, identical to a click with no effect.
+    - **`near=` was silently rewriting any text that ends in `#`.** Reported as
+      `near="Format: TEAM-###"` beside `help="Format: TEAM-####"` — two fields on
+      one row, same on-screen text, one character apart, and the wrong one
+      unmarked. Traced to a regex stripping a trailing `#` for the permalink
+      anchor doc generators append to headings. **The heading path deleted that
+      exact rule and wrote down why** — *"a trailing '#' is NOT [an unambiguous
+      permalink glyph]: it is part of the name in 'C#', 'F#', 'Issue #'"* — and
+      W8 pins it there. This copy kept the old spelling 3,500 lines below the
+      correct one (PRINCIPLES 17). Deleted rather than re-narrowed (#24's
+      precedent). The ablation reproduces both halves: `TEAM-###` and **`Working
+      with C`**, the language name losing its own `#` in the path the heading
+      rule was written about.
+    - **The coordinate hit-test echo told the agent to act on the ref it
+      names**, which is systematically wrong for the main reason coordinates
+      exist. On mantine's alpha slider it named the `inset:0` gradient OVERLAY;
+      that element carries no slider semantics and acting on it by ref targets
+      its CENTRE — alpha 0.5 where the task needed 0.4. The element that owns the
+      handler and the role is its PARENT. The useful half is kept and the half
+      that produces a wrong action is replaced by the fact that separates them.
+
+    **A TEST REFUSED ONE OF MY FIXES AND WAS RIGHT.** An agent met the
+    aria-hidden note at eleven lines above a dialog subtree of three rows and
+    asked for the branch to collapse once the MODAL banner has named the open
+    surface. I did exactly that, and AH1/AH2 failed: **(b) a closed menu kept in
+    the DOM and (c) a library's duplicate markup both need NOTHING from the
+    reader**, so pointing someone at "dismiss the dialog" because one happens to
+    be open is #33's defect with a softer verb. The honesty is the list; what was
+    long is the prose. Compressed with the list intact, and the recovery sentence
+    gained the thing it knew and did not say — `query_elements(selector)` now
+    reads *"with `include_text:true` to see the text they carry"*, which came
+    from the breadcrumb episode where MUI renders every separator as an
+    aria-hidden `<li>`, i.e. the task's entire discriminator.
+    Separately, my own #80 scoped-UNKNOWN banner was **501 characters against a
+    three-row payload**, with its own number (13975ms) already answering what the
+    other three lines explained. Compressed to 296 (−41%), entailment and causes
+    kept, because gating them on "the number is small" would be the chosen
+    threshold that branch exists to avoid.
+
+    **AND I CORRECTED A REPORT'S SEVERITY DOWNWARDS WITH MY OWN MEASUREMENT.**
+    Two agents independently hit a `<tr>` printing no label while its siblings
+    print theirs, and the second concluded "with twenty identically-structured
+    rows this is the discrimination gap". **Not supported.** Re-run with five
+    rows where EVERY row is editable, every row IS distinguishable — `near="Alpha
+    Unassigned✎ Pending"` / `near="Gamma Unassigned✎ Pending"` — because #37's own
+    rule drops a hint that distinguishes nothing and keeps one that does. What
+    survives is smaller and real: the asymmetry inside one table, and the LEGEND
+    disclaiming the field that is doing the identifying (*"a HINT for unnamed
+    fields, never the real name"*), which on a repeated structure is the opposite
+    of the advice an agent needs. A third sighting then made the case properly —
+    an MUI invoices table where the task names a row by INVOICE NUMBER and the
+    listing disambiguates by AMOUNT, which is a `near=` SELECTION problem rather
+    than an absence one, since `_climbTo` already knows the `<tr>` is the record.
+
+    **FOUR DECLARATIONS THE LISTING DOES NOT PRINT (`docs/OPEN.md` item 23), two
+    of them with a measurement that CHOSE THE ROUTE rather than just pricing
+    it:** `aria-sort`; radio group membership; the resize/grab cursor family; and
+    `aria-valuenow` with no bounds. For radio groups, **46 of 48 fieldsets on the
+    corpus are MUI's outlined-input border NOTCH** — legend text, zero controls,
+    `aria-hidden="true"` — so a legend-named fieldset row reads a rendering trick
+    as a group, while HTML's `name` attribute has no decorative use. For the
+    cursor family, **17 novel elements on 2 of 49 sites, zero junk in the
+    sample**. Both sparse, so cost ≈ 0 and the corpus shows no value either,
+    which is the honest pairing (#25): cost measured here, value from the live
+    case — and for the cursor family the live case is the strongest kind
+    available, a page that returned ZERO rows gaining one.
+    **A prevalence proxy of mine was wrong in the usual direction and the real
+    measurement caught it:** 39 of 106 frozen HARs mention `aria-sort`, and the
+    RENDERED count is **0 on 44 sites** — the grep was counting JS bundles.
+
+
 ## Debugging starting points
 
 | Symptom | Where to look |
