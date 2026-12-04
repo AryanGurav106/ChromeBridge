@@ -14275,8 +14275,29 @@ function _clickEffectPage(sel) {
       const parts = [];
       try { if (typeof el.checked === 'boolean') parts.push('c:' + el.checked); } catch (e) {}
       try { if (el.value != null && typeof el.value === 'string') parts.push('v:' + el.value.length + ':' + el.value.slice(0, 24)); } catch (e) {}
+      // EVERY ARIA ATTRIBUTE WHOSE VALUE AN ACTIVATION CAN CHANGE, not the six
+      // someone thought of first. A live agent clicked antd's Amount header, the
+      // table sorted, the benchmark's own oracle fired -- and this guard said
+      // `NO EFFECT: the click was delivered and the page did not react`, in the
+      // same output as `=== TASK COMPLETE ===`. #101 fixed the case where the
+      // effect is a NAVIGATION Chrome had not yet announced; this is a
+      // SAME-DOCUMENT re-render, where all three of the other signals are blind
+      // by construction: the URL does not move, sorting REORDERS rows so the
+      // element count is unchanged, and `txt` is innerText's LENGTH, which a
+      // permutation leaves identical. Reproduced on a fixture before changing
+      // anything: before and after came back byte-identical
+      // (`{n:16, txt:15, st:''}`) while `aria-sort` went `none` -> `ascending`.
+      // A false NO EFFECT is the expensive direction here -- it invites a retry,
+      // and a second click on a sort toggle cycles ascending -> descending and
+      // UNDOES a correct answer.
+      // `aria-sort` and `aria-valuenow`/`aria-valuetext` are the two canonical
+      // same-document widgets (a sortable column header, a slider); the rest are
+      // ARIA's own `state` category, which is what "a value an action changes"
+      // means in the spec rather than in my judgement.
       for (const a of ['aria-checked', 'aria-pressed', 'aria-expanded',
-                       'aria-selected', 'aria-current', 'aria-disabled']) {
+                       'aria-selected', 'aria-current', 'aria-disabled',
+                       'aria-sort', 'aria-valuenow', 'aria-valuetext',
+                       'aria-invalid', 'aria-busy']) {
         try { const v = el.getAttribute(a); if (v != null) parts.push(a + ':' + v); } catch (e) {}
       }
       st = parts.join('|');

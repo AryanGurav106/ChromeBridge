@@ -1415,6 +1415,61 @@ than fixed. `docs/research/NAME-RESIDUE-2026-11.md` section 9.
 > not exist". 100 repeat-seen marked elements is a small population. A two-read fixture
 > is still owed.
 
+### 22. A table row loses its identity when ONE of its cells is interactive `MEASURE FIRST`
+
+**Found by a live agent on ComponentBench and then REPRODUCED OFFLINE, which is
+what makes it a defect rather than a report.** Two rows of one table print their
+full identity and the third prints nothing, and the only difference is that the
+third holds an editable cell:
+
+```
+ref_5  | tr "Alpha J. Smith Shipped"
+ref_9  | tr "Beta K. Johnson Processing"
+ref_13 | tr                                 <-- the Gamma row
+ ref_16 | div "Unassigned✎"
+  ref_18 | span name="edit" role=img
+```
+
+The collector KNOWS the label — the structured entry for `ref_13` carries
+`'Gamma Unassigned✎ Pending'` — and the row prints empty. The words "Gamma" and
+"Pending" are in no element row and survive only in the appended page text, so
+on a table where every row has an editable cell the listing cannot answer *which
+row is Gamma* and `find` cannot reach it either. The row that is most
+interesting is the one that loses its name.
+
+**The mechanism is #74's fix, applied to the all-or-nothing case and not to the
+partial one.** `subtreeNameSole` asks *does any KEPT entry live inside this
+one?* as a proxy for *is this text carried elsewhere?*, and #74's own comment
+states the inference in as many words: "if yes the text has another carrier".
+That holds for the shape it was written for (ptable's `<li>` where NO child is
+kept) and fails here, where a kept descendant carries `Unassigned✎` and nothing
+carries the rest.
+
+**Why the obvious fix is not obvious.** Subtracting the kept descendants'
+labels and keeping whatever remains is TR10's original rule, and TR10c records
+why it was abandoned: one non-interactive text node — a nested copyright line —
+defeats the subtraction, so demoqa's 390-char shell label comes back. Both the
+`<tr>` and the shell leave a residual, so subtraction alone cannot separate
+them. Printing the residual is rejected for #29's reason (a container labelled
+"Buy the Pro plan" holding a link "Pro plan" becomes "Buy the").
+
+**The candidate, and it is a DECLARATION rather than a heuristic:** a `<tr>` or
+`role=row` inside a table IS a record and its cells ARE its fields — HTML says
+so — so the thing that makes a container label useless (an app shell
+concatenating a page) cannot be true of it by construction. Same class as #24
+reading `type=submit` and #30's `<main>` tie-break.
+
+**NOT SHIPPED. Both halves first (#41/#44):** what it costs in listing
+characters on the frozen corpus, and what it buys — the right benefit metric
+here is `measure_findability`, since the defect is that a row cannot be reached
+by the identity the listing printed, which is #74's own metric. Falsifier:
+TR10/TR10b/TR10c must stay green, since a `<tr>` rule that also reaches a
+`<div>` is the whole-page-label defect returning.
+
+Reproduction: `/private/tmp` probe in the session that found it; the markup is
+three `<tr onclick>` rows, the third holding
+`<div onclick><span>Unassigned</span><span role=img aria-label=edit onclick>✎</span></div>`.
+
 ### 20. The Claude-in-Chrome arm cannot run — DEREGISTRATION CLEARED, a NEW block `BLOCKED ON THE USER`
 
 > **UPDATE 2026-11-19: the deregistration is GONE.** After the user's reload,

@@ -316,8 +316,32 @@ class Session:
                "success_after": self.success}
         self.log.append(rec)
         text = _as_text(out)
-        if tool in ALLOW_ACT and not self.success:
-            self.success = await self.oracle()
+        if not self.success:
+            # ASKED AFTER EVERY CALL, AND GIVEN A WINDOW AFTER AN ACTION.
+            # It used to be asked once, synchronously, and only after an ACT --
+            # so a React re-render that had not painted yet read as "not done",
+            # and nothing ever said otherwise, because an observation did not
+            # consult the oracle at all. Measured: an agent cleared the search
+            # box on call 2, the page rendered its completion banner, and calls
+            # 3, 4 and 5 carried that banner's text back to the agent verbatim
+            # while `status` still said success:false and no call ever ended
+            # with the stop marker. Three of five calls were spent proving by
+            # hand what call 2 had already done, and the harness -- not the
+            # representation -- put them on our headline metric.
+            # Same shape as the flow runner's #55: the recorder observes after
+            # the agent has taken a moment, the runner asked instantly. Bounded
+            # (2.5s, polled) so it must still BECOME true; an episode that never
+            # completes pays it once per action, not per call, because an
+            # observation takes the single-shot branch.
+            if tool in ALLOW_ACT:
+                _deadline = time.time() + 2.5
+                while True:
+                    self.success = await self.oracle()
+                    if self.success or time.time() > _deadline:
+                        break
+                    await asyncio.sleep(0.15)
+            else:
+                self.success = await self.oracle()
         rec["success_after"] = self.success
         return {"ok": True, "result": text, "calls": self.calls,
                 "success": self.success,

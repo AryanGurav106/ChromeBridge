@@ -663,11 +663,37 @@ async def main():
             "<label><input type=checkbox id=cb style='width:16px;height:16px'> Email me</label>"
             "<button id=tg aria-pressed=false style='width:120px;height:28px'>Mute</button>"
             "<button id=inert style='width:120px;height:28px'>Does nothing</button>"
+            # W20d/W20e: the two SAME-DOCUMENT widgets. Both are shaped so the
+            # other three signals are blind by construction -- the sort REORDERS
+            # rows (count unchanged, and `txt` is innerText's LENGTH, which a
+            # permutation leaves identical) and the slider changes no text at
+            # all. Only the element's own declared ARIA state moves.
+            "<table><thead><tr><th id=amt aria-sort=none"
+            " style='width:80px;height:20px'>Amount</th></tr></thead>"
+            "<tbody id=tb><tr><td>30</td></tr><tr><td>10</td></tr>"
+            "<tr><td>20</td></tr></tbody></table>"
+            "<div id=sld role=slider aria-valuenow=20 aria-valuemin=0"
+            " aria-valuemax=100 tabindex=0 style='width:120px;height:20px'></div>"
             "<script>document.getElementById('tg').addEventListener('click',function(){"
             "const p=this.getAttribute('aria-pressed')==='true';"
-            "this.setAttribute('aria-pressed',p?'false':'true');});</script></body>")
+            "this.setAttribute('aria-pressed',p?'false':'true');});"
+            "document.getElementById('amt').addEventListener('click',function(){"
+            "this.setAttribute('aria-sort','ascending');"
+            "var tb=document.getElementById('tb');"
+            "var rs=[].slice.call(tb.rows);"
+            "rs.sort(function(a,b){return (+a.cells[0].textContent)-(+b.cells[0].textContent);});"
+            "rs.forEach(function(r){tb.appendChild(r);});});"
+            "document.getElementById('sld').addEventListener('click',function(){"
+            "this.setAttribute('aria-valuenow','40');});</script></body>")
         await cp.wait_for_timeout(130)
-        await cp.evaluate("()=>{document.querySelectorAll('input,button')"
+        # The sort header and the slider are neither <input> nor <button>, so a
+        # selector naming those two tags gave them no mmid and `_clickEffectPage`
+        # found no element -- which reads as `st: ''` on BOTH sides, i.e. exactly
+        # like a click with no effect. A check that fails because its fixture
+        # never reached the code is the vacuous-fixture problem pointing the
+        # other way, and it is why W20d/W20e were written against a real DOM.
+        await cp.evaluate("()=>{document.querySelectorAll("
+                         "'input,button,th[aria-sort],[role=slider]')"
                          ".forEach((e,i)=>e.setAttribute('mmid',String(i+1)));}")
 
         async def _eff(sel):
@@ -690,6 +716,20 @@ async def main():
         check("W20c ...while a genuinely inert button still reads as NO effect,"
               " so trusted escalation keeps working where fix #1 needs it",
               not _c3, f"st {_b3.get('st')!r} -> {_a3.get('st')!r}")
+        # W20d: found by a live agent on ComponentBench. It clicked antd's
+        # Amount header, the table sorted, the benchmark's own oracle fired --
+        # and the guard said "the click was delivered and the page did not
+        # react" in the same output as the completion banner. A false NO EFFECT
+        # invites a retry, and a second click on a sort toggle cycles ascending
+        # -> descending and UNDOES a correct answer.
+        _b4, _a4, _c4 = await _eff("[mmid='4']")
+        check("W20d a sort toggle's aria-sort registers as an effect, where the"
+              " count and the text length are identical after a REORDER",
+              _c4, f"st {_b4.get('st')!r} -> {_a4.get('st')!r}")
+        _b5, _a5, _c5 = await _eff("[mmid='5']")
+        check("W20e ...and so does a slider's aria-valuenow, which changes no"
+              " text anywhere on the page",
+              _c5, f"st {_b5.get('st')!r} -> {_a5.get('st')!r}")
         await cp.close()
 
         # ---- W19: `near=` must be text a HUMAN CAN SEE -----------------------
