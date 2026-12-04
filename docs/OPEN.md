@@ -1684,6 +1684,30 @@ attributed names — so a dev-build arm reads `antd-btn-generate-report` where
 the AX-tree arm reads nothing, which the authors' own comment calls cheating.
 Dev mode also pays a 1–2 minute compile per task page.
 
+**AN ARM WAS BUILT AND THE RUN WAS CUT OFF AT 2 OF 12 EPISODES** — by a weekly
+model rate limit, not by a finding. `docs/research/COMPONENTBENCH-ARM-2026-11.md`
+(STATUS banner at the top), harness in `tools/bench_componentbench/`,
+pre-registration in `tools/bench_turns/eval15/PREREG.md` written before the first
+episode. **This item stays OPEN and there is still no success rate.** What it
+buys the next attempt, all of it measured:
+
+- the site builds (`npm ci` 3m45s, build 68s, first 200 in 1s) and `temp/` holds
+  the installed tree, so resuming does not repay that;
+- **the anti-cheat is TWO mechanisms, not one** — the compile-time
+  `reactRemoveProperties` over the app's own JSX, and a runtime
+  `MutationObserver` at `app/task/[taskId]/page.tsx:271` that strips the
+  `data-test*` family from every inserted node. The second is gated on
+  `?mode=benchmark`, which `daemon.py:202` passes and **anything replacing the
+  harness must**, or MUI's library-injected `StarIcon`/`ExpandMoreIcon` testids
+  persist and the page renders the task's own goal text;
+- the highest-fidelity arm (a subagent on the real MCP toolset) is blocked by a
+  per-origin grant only the user can give, so this runs through a CLI shim whose
+  observation and action spaces are real and whose tool-call ergonomics are not;
+- four reasons a comparison with the published 83.1% / 48.9% is unavailable, one
+  of which is a question for the authors: no released run manifest records
+  `NODE_ENV`, so whether their serialized-DOM arm saw the testids ours is denied
+  is **unestablished**.
+
 **Feasibility: one arm, modelled on `scripts/browser_use/run_and_pack.py` (a
 standalone 827-line script, not a BrowserGym mode).** Oracle is
 `query_elements("#cb-success-banner")`, so unlike every published arm ours
