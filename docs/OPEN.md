@@ -1494,6 +1494,24 @@ on all of them, because there it discriminates.
 1. The `<tr>` prints nothing while the collector holds its label, and its
    siblings print theirs — an asymmetry inside one table with no stated reason.
    Cosmetic in a table that competes, load-bearing in one that does not.
+**A THIRD SIGHTING, and it is the one that makes the case.** On an MUI invoices
+table the row-action buttons listed as:
+
+```
+ref_24 | button (unlabeled-icon) near="$250.00"
+ref_30 | button (unlabeled-icon) near="$175.00"
+```
+
+The task names the row by INVOICE NUMBER and the listing disambiguates by
+AMOUNT. Nothing joins "Invoice #1042" to `ref_30`; the agent did the join by
+hand from the appended page text, which on a 50-row table is the bulk of the
+payload or is truncated away. The agent's framing is the right one: this is a
+`near=` SELECTION problem, not an absence problem — `_climbTo` already knows
+`<tr>` is the record (#47), so the hint had the right record in reach and chose
+the wrong cell from it. **If the `<tr>` kept its label the row would read
+"Invoice #1042 $250.00 …" and the join would be free**, so (1) above and this
+are one fix.
+
 2. **The LEGEND disclaims the field that is doing the identifying.** It reads
    `near="..." — nearest visible text: a HINT for unnamed fields, never the
    real name.` Both agents acted on `near=` anyway because nothing stronger
@@ -1502,6 +1520,79 @@ on all of them, because there it discriminates.
    element's accessible name) and it reads as "do not rely on this", which on a
    repeated structure is the opposite of the advice an agent needs. A wording
    change, not a collector change, and cheaper than either candidate above.
+
+### 23. Four declarations the listing does not print, found by 12 live episodes `MEASURE FIRST`
+
+Each is a fact the DOCUMENT states and we do not surface, found by an agent
+paying for its absence. Prevalence is measured where it could be; none is
+shipped, because #41/#44 want both halves.
+
+**(a) `aria-sort` — the direction a column is currently sorted in.** The one
+ARIA state of a common widget we never print, while `(current)`, `(expanded)`,
+`(collapsed)` and `(checked)` are all printed AND in the legend. For a "sort
+lowest to highest" goal the current direction is the load-bearing fact: if the
+column is already ascending one click flips it, and if it is descending one
+click gives neither. An agent clicked on knowing antd's cycle starts ascending,
+not on anything the page told it. **Measured: 0 rendered `[aria-sort]` on 44
+frozen sites** — the 39-of-106 HAR grep counted JS bundles. So the cost is zero
+and so is the corpus's value evidence (#39's measured-harmless shape); the value
+evidence is the live case and a fixture. Print the attribute's own value, not
+sortability — antd declares THAT with a class, which is the guess #27/#28
+removed.
+
+**(b) Radio group membership — and this is the strongest of the four.**
+Reproduced by me in a shape worse than reported, two fieldsets whose option
+labels collide:
+
+```
+ref_6  | input[radio] name="Basic" submits="basic"
+ref_8  | input[radio] name="Pro" submits="pro" (checked)
+ref_12 | input[radio] name="Basic" submits="basic"
+ref_14 | input[radio] name="Pro" submits="pro"
+```
+
+`ref_6` and `ref_12` are **byte-identical**, so "select Basic in the Support
+group" is unanswerable. TWO HTML declarations are ignored: the radio `name`
+attribute (the spec's grouping key — radios sharing a name and a form owner ARE
+one group) and `<fieldset>`/`<legend>`. Structured `section` is `''` too.
+Secondary and real: our `name=` means ACCESSIBLE name, so `input[radio]
+name="Annual"` reads exactly like the HTML name attribute and is not it (#41
+built `(post-key)` for the inverse); a new token avoids the collision, reusing
+`name=` deepens it.
+**MEASURED, AND IT PICKS THE ROUTE: the fieldset route is contaminated and the
+name route is not.** 46 of 48 fieldsets on the corpus are MUI's outlined-input
+border NOTCH — `legend "Movie", controls 0, class MuiOutlinedInput-notchedOutline,
+aria-hidden "true"` — a rendering trick, not a group. Bootstrap's single real
+one has 4 controls and no aria-hidden. So a legend-named fieldset row needs two
+conditions on a contaminated signal where the `name` key needs none.
+
+**(c) The resize/grab cursor family is not an admitting signal.** On a page whose
+entire purpose is a drag handle, `read_page` returned `[NO interactive elements
+found]`. `isInteractive` admits `cursor: pointer` and nothing else; the handle
+declares its affordance the only way CSS can, `cursor: col-resize`, and React 17+
+delegates `onMouseDown` to the root so `listener_tag` never tags it.
+`col-resize`/`row-resize`/`ew-resize`/`ns-resize`/`grab`/`move` are declarations
+of a draggable affordance exactly as `pointer` is of a clickable one — same
+source, no wordlist, no threshold, #27's own argument. A whole interaction family
+has no row: resizable columns, split panes, div-drawn sliders.
+**Measured with the inherited-cursor correction (#30) applied: 17 novel
+elements on 2 of 49 frozen sites, zero junk in the sample** (shoelace's 16
+`code-preview__resizer`, stripe's carousel). Sparse, so cost ~0 and again no
+corpus value evidence; the live evidence is a page with ZERO rows gaining one.
+
+**(d) `aria-valuenow` printed with no bounds.** `ref_12 role=slider
+valuenow=0.85217` where the page declares no `aria-valuemin`/`max` (mantine's
+Saturation does not). A bare number with no range is uninterpretable — a
+fraction, a percent, anything — and the agent derived its meaning from `rgba()`
+by hand. Say the page declared no bounds rather than print a lone number.
+
+**Also found and NOT yet dispositioned**, each with one sighting:
+`find`'s one-line rows carry no name PROVENANCE where `read_page`'s do, so an
+`aria-label` name is indistinguishable from a `data-testid` one (cost 2
+defensive calls); a control that only exists while hovered has a zero-width box,
+so "act on that ref" cannot reach it; and a second false `NO EFFECT` class the
+#120 ARIA widening does not cover — a rating label whose state lives on a
+`visuallyHidden` radio SIBLING, where nothing textual moves either.
 
 ### 20. The Claude-in-Chrome arm cannot run — DEREGISTRATION CLEARED, a NEW block `BLOCKED ON THE USER`
 
