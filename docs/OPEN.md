@@ -1772,12 +1772,22 @@ attributed names — so a dev-build arm reads `antd-btn-generate-report` where
 the AX-tree arm reads nothing, which the authors' own comment calls cheating.
 Dev mode also pays a 1–2 minute compile per task page.
 
-**AN ARM WAS BUILT AND THE RUN WAS CUT OFF AT 2 OF 12 EPISODES** — by a weekly
-model rate limit, not by a finding. `docs/research/COMPONENTBENCH-ARM-2026-11.md`
-(STATUS banner at the top), harness in `tools/bench_componentbench/`,
-pre-registration in `tools/bench_turns/eval15/PREREG.md` written before the first
-episode. **This item stays OPEN and there is still no success rate.** What it
-buys the next attempt, all of it measured:
+**THE ARM RAN: 12 of 12 pre-registered episodes completed under the
+benchmark's own DOM oracle, median 4 tool calls, 0 budget exhaustions, 4/4 on
+each of antd, mantine and MUI.** `docs/research/COMPONENTBENCH-ARM-2026-11.md`,
+harness in `tools/bench_componentbench/`, pre-registration in
+`tools/bench_turns/eval15/PREREG.md` written before the first episode.
+
+**THIS ITEM MOVES FROM "no instrument" TO "an instrument exists and has been
+run once at n=12". It does NOT close**, and the paper's §7 says why in four
+parts — a pilot is not a rate, the CLI shim drops the tool-call ergonomics a
+real session has, the published numbers' `NODE_ENV` is unestablished (a
+question for the authors), and our oracle is cheaper than theirs. **The call
+column is an upper bound on turns**: the shim is one tool call per process, so
+it counts round trips an agent could not batch, which by #38's own argument is
+the quantity that matters.
+
+What the run bought beyond the number, all measured:
 
 - the site builds (`npm ci` 3m45s, build 68s, first 200 in 1s) and `temp/` holds
   the installed tree, so resuming does not repay that;
@@ -1788,13 +1798,13 @@ buys the next attempt, all of it measured:
   `?mode=benchmark`, which `daemon.py:202` passes and **anything replacing the
   harness must**, or MUI's library-injected `StarIcon`/`ExpandMoreIcon` testids
   persist and the page renders the task's own goal text;
-- the highest-fidelity arm (a subagent on the real MCP toolset) is blocked by a
-  per-origin grant only the user can give, so this runs through a CLI shim whose
-  observation and action spaces are real and whose tool-call ergonomics are not;
-- four reasons a comparison with the published 83.1% / 48.9% is unavailable, one
-  of which is a question for the authors: no released run manifest records
-  `NODE_ENV`, so whether their serialized-DOM arm saw the testids ours is denied
-  is **unestablished**.
+- **two harness defects that inflated our own numbers, both found by running
+  it**: goals truncated by a hand-rolled YAML reader (81 of 278, 29.1%), and an
+  oracle asked once and only after an action, which cost one task 3 of its 5
+  calls. Both fixed and both verified on the episodes that exhibited them;
+- **a dozen representation findings the four presence rulers cannot see**,
+  including two silent-wrong-answer defects now fixed (a false `NO EFFECT` on a
+  same-document re-render, and `near=` rewriting any text ending in `#`).
 
 **Feasibility: one arm, modelled on `scripts/browser_use/run_and_pack.py` (a
 standalone 827-line script, not a BrowserGym mode).** Oracle is

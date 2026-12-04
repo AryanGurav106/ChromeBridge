@@ -1,29 +1,21 @@
-# A ChromeBridge arm on ComponentBench: the loop runs, and the measurement it makes is not the one anyone should quote yet
+# A ChromeBridge arm on ComponentBench: 12 of 12, and two harness defects that inflated our own numbers before they were found
 
 
-> **STATUS — INCOMPLETE. 2 of a pre-registered 12 episodes ran.** The run was
-> cut off by a weekly model rate limit, not by a finding. Everything in §1–§5
-> is measured and stands on its own: the site builds and serves, the production
-> strip holds over 60 pages, and the harness facts in §4 are the ones any future
-> arm will meet. **§6 is the whole of what was scored, and it is n=2.** Nothing
-> here is a success rate. Read §7 before putting any number from this file beside
-> a published one.
+> **RESULT: 12 of 12 pre-registered episodes completed under the benchmark's
+> own DOM oracle, median 4 tool calls, 0 budget exhaustions.** It is a PILOT at
+> n=12 and §7 lists four reasons it is not comparable with the published
+> 83.1% / 48.9%. The run that stopped at 2 of 12 (a weekly rate limit) was
+> re-run in full after two harness defects were found and fixed; its artefacts
+> are kept as `runs/eval15.pre-*.jsonl`.
 
 **Harness:** `tools/bench_componentbench/` (daemon, CLI, slice, analyse)
 **Pre-registration:** `tools/bench_turns/eval15/PREREG.md`, written before any
 slice task ran
 **Under test:** ComponentBench @ `temp/componentbench/gh`, production build,
 served on `localhost:3002`
-**Date:** 2026-11-19
+**Date:** 2026-11-19 (setup), 2026-12-04 (the 12-episode run)
 **Predecessor:** `COMPONENTBENCH-VERIFICATION-2026-11.md` (the artefact read,
 nothing run) and `docs/OPEN.md` item 11
-
-> **RESULT IN ONE LINE:** the site builds and serves, the production strip is
-> real, and a Claude agent driving the ChromeBridge listing alone completes
-> ComponentBench tasks under the benchmark's own DOM oracle — but the
-> comparison everyone wants is not available, because the highest-fidelity arm
-> needs a consent grant only the user can give, and the published numbers are a
-> different model on a different scaffold.
 
 ---
 
@@ -200,63 +192,89 @@ PRINCIPLES 1 admits — so the collector lists them, and a selector keyed on HTM
 tags does not. Worth recording because it is the shape that would make a
 tag-based arm silently under-read this benchmark.
 
-## 6. What actually ran: 2 of 12, and the denominator is the pre-registered slice
+## 6. The result: 12 of 12, median 4 calls
 
 `analyse.py` scores from the DAEMON's record, never from an agent's self-report
-(#47 found two scorer defects exactly that way), and it takes the frozen slice
-as the denominator so exploration cannot be counted as results:
+(#47 found two scorer defects exactly that way), and takes the frozen slice as
+the denominator so exploration cannot be counted as results.
 
 ```
-EPISODES 2 of 12 in the slice
-NOT RECORDED (10): alert_dialog_confirm-mui-T04, alpha_slider-mantine-T05,
-  breadcrumb-mui-T06, calendar_embedded-mui-T02, icon_button-mantine-T10,
-  inline_editable_text-antd-T10, inline_editable_text-mantine-T04,
-  radio_group-antd-T05, rating-mui-T08, resizable_columns-mantine-T01
+EPISODES 12 of 12 in the slice
 
-task                           lib    ok  calls  wall_s
-data_table_sortable-antd-T01   antd   Y      2     13.2
-search_input-antd-T03          antd   Y      2     10.2
+task                               lib      ok  calls denied  wall_s
+data_table_sortable-antd-T01       antd     Y       2      0    11.4
+search_input-antd-T03              antd     Y       2      0    13.2
+radio_group-antd-T05               antd     Y       2      0    20.2
+inline_editable_text-antd-T10      antd     Y       4      0    28.3
+icon_button-mantine-T10            mantine  Y       4      0    19.7
+alpha_slider-mantine-T05           mantine  Y       4      0    74.5
+resizable_columns-mantine-T01      mantine  Y       5      1   126.2
+inline_editable_text-mantine-T04   mantine  Y       5      0    40.2
+alert_dialog_confirm-mui-T04       mui      Y       4      0    18.9
+calendar_embedded-mui-T02          mui      Y       4      0    20.7
+breadcrumb-mui-T06                 mui      Y       4      0    76.3
+rating-mui-T08                     mui      Y       7      0   238.1
 
-M1 success 2/2   M2 calls median 2.0   M3 fallback 0   M4 0 budget exhaustions
-tool mix: {'read_page': 2, 'computer': 2}
+M1 success 12/12   (antd 4/4, mantine 4/4, mui 4/4)
+M2 calls   median 4.0, range 2-7, total 47
+M3 fallback 1 refusal over 12 (a denied screenshot)
+M4 falsifier: success is the DOM banner only; 0 episodes exhausted the 20-call cap
+tool mix: computer 20, read_page 17, query_elements 5, find 2, fill_form 1,
+          form_input 1, search_page 1
 ```
 
-Both episodes are `read_page` then one `computer` click on a ref from that
-listing, with the DOM success banner as the only arbiter. **That is the loop
-working end to end, and it is not a measurement.** Two episodes, one library,
-both `easy/L0`; the slice was drawn to span three libraries and four difficulty
-levels precisely because two antd easies cannot stand for it.
+**WHAT THIS DOES NOT SAY.** 12 episodes is a pilot; the slice was drawn by a
+fixed seed to span three libraries and four difficulty levels, and it does that,
+but it is not a rate anyone should quote. The oracle is the benchmark's own
+success banner, which is cheap for us and is NOT what a published arm pays
+(§7.4). And the 20-call cap was never approached, so the budget did not
+discriminate.
 
-Three episodes outside the slice exist in the artefacts and are **excluded
-rather than silently dropped**: `accordion-antd-T09` (the smoke episode that
-proved the oracle fires), and two attempts at `accordion-mui-T08`, both failed.
-The second of those is worth reading — the agent's single call was
-`query_elements("[data-testid]")`, i.e. it reached for the exact channel §2's
-production strip removes, and got nothing. The anti-cheat was tested by an
-agent trying it, not only by my sweep.
+**THE CALL COUNT COUNTS ROUND TRIPS THE AGENT COULD NOT COLLAPSE, and that is a
+harness property rather than a representation one.** `cb.py` is one tool call
+per process invocation, so a three-click sequence cannot be batched; an agent
+reported that `browser_batch` would have made the calendar task 2 calls instead
+of 4. By #38's own argument — that the lever is turns, not tokens — a call count
+taken without batching measures something other than what a real session costs.
+Every number above should be read as an upper bound on turns.
 
-**A defect in this harness's own accounting, found in the artefacts and fixed.**
-The smoke episode reports `calls: 4` with **three** entries in its log, and its
-`success: true` is not attributable to any logged call. Cause, reproduced in
-isolation rather than inferred: the counter was incremented before the tool ran
-and the log entry written *after* `_as_text()` and the oracle, so anything
-raising in between kept the count and lost the entry — and the call it lost was
-the ACT that decided the episode. A benchmark harness whose log is a sample of
-its own counter is PRINCIPLES 16 in the place it costs most. The entry is now
-appended as soon as the tool returns and its `success_after` filled in
-afterwards, so a raise cannot delete the record of what was tried.
+**TWO HARNESS DEFECTS WERE FOUND BY RUNNING IT AND BOTH INFLATED OUR OWN
+NUMBERS**, which is why the earlier partial run is quarantined rather than
+merged:
 
-Also quarantined: `runs/slice.stale-9.json`, a 9-task artefact from an earlier
-draw that disagreed with the 12 in `slice.txt`/`slice_ids.txt`. Nothing reads
-it (`analyse.py` parses the `.txt`), and it is renamed rather than deleted
-because it is evidence of what was drawn when.
+- **The goals were truncated.** `parse_tasks` was a line reader and YAML folds a
+  long scalar across lines, so 81 of the 278-task subset (29.1%) lost their tail
+  — one episode was handed `... to "M.` and stopped rather than guess a surname,
+  which was the right call. It is a real YAML parse now, verified against PyYAML
+  at 0 mismatches over 3,822 tasks, and that episode passes in 4 calls.
+- **The oracle was asked once, synchronously, and only after an ACT.** A React
+  re-render that had not painted read as not-done, so an agent cleared a search
+  box on call 2 and spent calls 3, 4 and 5 proving it while the completion
+  banner sat in its own output. It is consulted after every call now, with a
+  bounded window after an action (#55's shape). That task went 5 calls → 2.
+
+**And the arm's own accounting lost the call that decided an episode.** The
+smoke run reported `calls: 4` with three logged and a `success` attributable to
+none of them: the counter was incremented before the tool ran and the log entry
+written after the oracle, so anything raising in between kept the count and lost
+the entry. Reproduced in isolation, then fixed by appending as soon as the tool
+returns. A benchmark harness whose log is a sample of its own counter is
+PRINCIPLES 16 in the place it costs most.
+
+**The daemon is serial by construction**, not by discipline: it owns one tab, so
+a second `start` while an episode is open refuses and names what is open. The
+refusal was verified firing on a SLICE task, which is exactly the contamination
+it prevents, with `end`-then-`start` as the control.
 
 ## 7. Why there is no comparison with the published 83.1% / 48.9%
 
 Four reasons, any one of which is sufficient, listed so nobody assembles the
 comparison out of this file later:
 
-1. **n=2 of 12.** There is no rate here to compare with anything.
+1. **n=12, a pilot.** Twelve episodes on a seeded slice is enough to show the
+   loop runs across three libraries; it is not a rate, and the 20-call cap was
+   never approached, so the budget did not discriminate either. The call column
+   also counts round trips the agent could not batch (§6).
 2. **Different model, different scaffold.** The published arms are not this
    agent, and §3's CLI shim removes the tool-call ergonomics — JSON schemas,
    tool descriptions, the `instructions=` channel (#45) — that a real session
