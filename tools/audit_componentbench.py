@@ -95,36 +95,79 @@ _ID = re.compile(r"^- id:\s*(\S+)\s*$")
 _KV = re.compile(r"^  ([a-z_]+):\s*(.*?)\s*$")
 
 
-def parse_tasks(path: Path) -> list[dict]:
-    """Read the top-level scalar fields of one task YAML.
+def _unquote(v: str) -> str:
+    """Undo YAML's scalar quoting, which the first version of the reader kept.
 
-    Deliberately NOT a YAML parse. The files are machine generated and the
-    fields this probe needs are scalars at a known indentation; a line reader
-    removes a dependency the repo does not declare and cannot be reached by
-    anything in the untrusted tree. Nested blocks (scene_context, difficulty,
-    success_trigger) are detected by their key and recorded as present, which
-    is all any claim here needs.
+    PyYAML's dumper writes a scalar needing quotes in exactly two forms, and the
+    oracle check (CB1) is what says these are the only two in this corpus: a
+    single-quoted scalar escaping only `''`, and a double-quoted one with
+    backslash escapes. Keeping the quotes left 438 goals differing from PyYAML
+    by a trailing `'` -- invisible in a field count and visible the moment the
+    string is handed to an agent as an instruction.
     """
-    out: list[dict] = []
-    cur: dict | None = None
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        m = _ID.match(line)
-        if m:
-            cur = {"id": m.group(1), "_blocks": set()}
-            out.append(cur)
-            continue
-        if cur is None:
-            continue
-        k = _KV.match(line)
-        if not k:
-            continue
-        key, val = k.group(1), k.group(2)
-        if val == "":
-            cur["_blocks"].add(key)
-        else:
-            cur[key] = val
-    return out
+    if len(v) >= 2 and v[0] == v[-1] == "'":
+        return v[1:-1].replace("''", "'")
+    if len(v) >= 2 and v[0] == v[-1] == '"':
+        try:
+            import json as _json
+            return _json.loads(v)
+        except Exception:
+            return v[1:-1]
+    return v
 
+
+def parse_tasks(path: Path) -> list[dict]:
+    """Read one task YAML with a real YAML parser.
+
+    THIS WAS A LINE READER AND IT TRUNCATED GOALS IN SILENCE. The files are
+    machine generated, so "the fields are scalars at a known indentation" read
+    as safe and removed a dependency the repo does not declare. It was true
+    enough while this file only COUNTED fields, and it stopped being true the
+    moment `tools/bench_componentbench/daemon.py` began handing
+    `browsergym_goal` to an agent as its INSTRUCTION. Three classes of YAML
+    broke it, each found only by checking against PyYAML as an oracle:
+
+      folded scalars   81 of the 278-task subset (29.1%) lost their tail --
+                       `... to "M.` with `Rivera", then click Save.` on the
+                       next line. An agent was given a goal cut mid-word and
+                       correctly refused to guess, costing a whole episode.
+      quoted scalars   438 of 3,822 kept a trailing `'`.
+      block scalars    58 code-entry tasks were flattened to one line, and
+                       those are the tasks whose goal is "enter this Python
+                       code exactly (including indentation)" -- the whitespace
+                       IS the answer, so flattening destroys the task.
+
+    Fixing the first two by hand took the oracle from 438 to 58 and the third
+    is chomping indicators and indentation preservation, which is a YAML
+    parser. So this is one now (PRINCIPLES 17: one concept, one spelling) and
+    the fallback is a REFUSAL, not a second parser: a probe that silently
+    returns truncated instructions is worse than one that will not start.
+    """
+    try:
+        import yaml
+    except ImportError:  # pragma: no cover - exercised by C-check, not by CI
+        die("PyYAML is required to read " + str(path) + ".\n"
+            "    `pip install pyyaml` (it is a tools-only dependency, like\n"
+            "    playwright, and is deliberately absent from requirements.txt).\n"
+            "    A hand-rolled line reader stood here and truncated 29% of the\n"
+            "    goals it returned without saying so; refusing is the better\n"
+            "    failure.")
+    docs = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace")) or []
+    out: list[dict] = []
+    for t in docs:
+        if not isinstance(t, dict) or "id" not in t:
+            continue
+        rec: dict = {"id": t["id"], "_blocks": set()}
+        for k, v in t.items():
+            # `_blocks` is the old reader's contract and is kept: a key whose
+            # value is a nested structure is recorded as PRESENT, which is all
+            # any claim here needs. Scalars pass through as themselves.
+            if isinstance(v, (dict, list)):
+                rec["_blocks"].add(k)
+            elif v is not None:
+                rec[k] = v
+        out.append(rec)
+    return out
 
 def load_all(root: Path) -> tuple[list[dict], list[dict]]:
     v1dir, v2dir = root / "data" / "tasks_v1", root / "data" / "tasks_v2"
@@ -720,6 +763,36 @@ def self_test() -> int:
               len(ts) == 2 and ts[0]["implementation_source"] == "antd"
               and ts[1]["id"] == "button-mui-T02"
               and "success_trigger" in ts[0]["_blocks"])
+
+    # 4b. CB1 -- THE PARSER MUST NOT TRUNCATE A SCALAR, in any of the three
+    # shapes that broke the line reader it replaced. This is the check that
+    # episode `inline_editable_text-antd-T10` paid for: a folded goal arrived as
+    # `... to "M.` and the agent, correctly, refused to guess the rest.
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "t.yaml"
+        p.write_text(
+            "- id: folded-T01\n"
+            "  browsergym_goal: In the Orders table, edit the Owner cell for order\n"
+            "    \u201cGamma\u201d to \u201cM. Rivera\u201d, then click Save.\n"
+            "- id: quoted-T02\n"
+            "  browsergym_goal: 'Click \'\'Save\'\' and then stop.'\n"
+            "- id: block-T03\n"
+            "  browsergym_goal: |-\n"
+            "    Enter this Python exactly:\n"
+            "    def area(r):\n"
+            "        return 3.14 * r * r\n", encoding="utf-8")
+        g = {t["id"]: t.get("browsergym_goal", "") for t in parse_tasks(p)}
+        check("a FOLDED goal keeps its continuation",
+              g.get("folded-T01", "").endswith("then click Save."))
+        check("a QUOTED goal loses its quotes and un-doubles the escape",
+              g.get("quoted-T02") == "Click 'Save' and then stop.")
+        # The block scalar is the one where whitespace IS the answer: these are
+        # the "enter this code exactly (including indentation)" tasks, so a
+        # parser that flattens the newlines destroys the task rather than
+        # shortening it.
+        check("a BLOCK goal keeps its newlines and indentation",
+              g.get("block-T03", "").count("\n") == 2
+              and "    return 3.14 * r * r" in g.get("block-T03", ""))
 
     # 5. A missing checkout must NOT exit 0.
     with tempfile.TemporaryDirectory() as td:

@@ -363,8 +363,16 @@ async def serve(rig: Rig, port: int, base: str, goals: dict, max_calls: int, out
                 rep = ({"ok": False, "result": "no task started"} if not s
                        else await s.call(req["tool"], req.get("args") or {}))
             elif cmd == "status":
+                # THE GOAL IS RE-PRINTED HERE, and it is not a leak -- the agent
+                # is given the goal by `start`. It is here because `start` was
+                # its ONLY delivery channel: the page withholds it from the DOM
+                # at ?mode=benchmark by design, so one lost or truncated stdout
+                # ended an episode with no way back. That happened, and the
+                # agent spent its remaining budget correctly refusing to guess
+                # rather than writing a lucky false success into the run file.
                 rep = ({"ok": False, "result": "no task started"} if not s
-                       else {"ok": True, **s.summary(), "log": "(omitted)"})
+                       else {"ok": True, **s.summary(), "goal": s.goal,
+                             "log": "(omitted)"})
             elif cmd == "end":
                 if not s:
                     rep = {"ok": False, "result": "no task started"}
