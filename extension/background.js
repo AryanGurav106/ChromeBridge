@@ -6448,6 +6448,14 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
              + ((!me.disabled && me.readonly) ? '(read-only)' : '')
              + (me.synth === 'name-attr' ? '(post-key)' : '')
              + (me.constraints || '') + (me.options || '') + (me.describedBy || '')
+             // FOLDING MUST NOT DELETE STATE, and a fold is exactly where a radio
+             // group lands: identical siblings are what folds, and radios of two
+             // groups interleaved in the DOM fold together on shape. #40 and #41
+             // each shipped a notation that printed on a loose row and vanished
+             // inside a fold; this is the same rule applied before that happens
+             // again. Rendered with the leading space, like constraints/options
+             // above, so there is one member-token convention and not two.
+             + (me.group ? ` group=${JSON.stringify(me.group)}` : '')
              + (me.active ? `(${me.active})` : '')
              + (me.collapsed ? '(collapsed)' : '')
              + (me.hasPopup ? '(opens menu)' : '')
@@ -6461,6 +6469,93 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
     // detail level.
     const bx = geometry ? `@(${me.x},${me.y})` : '';
     return `${me.mmid}:${JSON.stringify(lab)}${bx}${me.href ? '→' + me.href : ''}${fl}`;
+  };
+  // WHICH RADIO GROUP IS THIS, per HTML's own definition.
+  //
+  // Two <fieldset>s of the same options produced BYTE-IDENTICAL rows:
+  //   ref_7  | input[radio] name="Basic" submits="basic"
+  //   ref_13 | input[radio] name="Basic" submits="basic"
+  // so "select Basic in the Support group" is unanswerable from the listing, and
+  // the two refs do OPPOSITE things — clicking one deselects a sibling the other
+  // does not touch. That is the discrimination failure #119 measured and that no
+  // presence, name-correctness or reachability ruler can see: both rows exist,
+  // both are named correctly, both are reachable, and the listing still does not
+  // determine the action.
+  //
+  // HTML defines the radio button group exactly: same TREE, same FORM OWNER, same
+  // `name` attribute, type in the Radio Button state. All four are read off the
+  // live DOM here, so there is no threshold, no class name and no wordlist — the
+  // page states its own grouping and we repeat it.
+  //
+  // WHY THE `name` ATTRIBUTE AND NOT <legend>/role=radiogroup. Measured on the
+  // frozen corpus over the 120 radios the collector STAMPED with an mmid (13 of
+  // 105 sites) -- stamped, not kept: `_walkInject` marks more elements than
+  // become entries, and conflating the two is the mistake #33 records making:
+  //   name attribute          119 of 120
+  //   legend-named <fieldset>   0 of 120
+  //   named role=radiogroup    20 of 120 (11 of them with a resolvable name)
+  // A <legend> is the better STRING when it exists and on these pages it never
+  // does above a radio; the attribute is a wire key and it is what authors
+  // actually declare. Note the <fieldset> risk is not the MUI border notch --
+  // that is a SIBLING of its input, so `closest('fieldset')` never returns one,
+  // and 0 of the 23 boxes inside a fieldset were in an aria-hidden one.
+  //
+  // CHECKBOXES ARE DELIBERATELY EXCLUDED. HTML defines no checkbox group, and the
+  // functional difference is the argument: for a radio, membership decides what a
+  // click DOES (it deselects a sibling), while two same-named checkboxes are
+  // independent. Measured cost of the exclusion: 6 stamped boxes corpus-wide.
+  //
+  // SAME TREE is `getRootNode()`, which is the spec's own word and makes the rule
+  // correct inside a shadow root for free. The form owner is `el.form`, resolved
+  // by the browser; two <form>s each holding a `name=plan` group would still
+  // collide on this key, and there the tree's indentation and flat's `section=`
+  // are what separate them.
+  //
+  // An inner closure, not a top-level sibling, because `_collectInteractivePage`
+  // is injected via `executeScript({func})`, which stringifies this function and
+  // nothing else (C11). The per-root scan runs once and is memoised, so a page
+  // with 200 radios costs one pass rather than 200.
+  //
+  // ONE SPELLING OF "IS THIS A RADIO", taking strings so the element side and the
+  // entry side ask it identically. HTML makes `type` ASCII case-INSENSITIVE, and
+  // the structured entry stores the raw attribute (`type: el.getAttribute('type')`)
+  // -- so a second, case-sensitive copy of this test in the post-pass below would
+  // have skipped `<INPUT TYPE=RADIO>` and then blanked the keys of the groups it
+  // did see. #71 records the same class in `_roleHit`; this one was caught before
+  // it shipped, by reading what the field actually holds rather than the dump of
+  // one lowercase fixture.
+  const _isRadio = (tag, type) => String(tag || '').toLowerCase() === 'input'
+                               && String(type || '').toLowerCase() === 'radio';
+  const _grpCache = new Map();   // rootNode -> Map(formEl|null -> Map(name -> count))
+  const _radioGroup = (el) => {
+    try {
+      if (!_isRadio(el.tagName, el.getAttribute('type'))) return '';
+      const nm = el.getAttribute('name') || '';
+      if (!nm) return '';
+      const root = (el.getRootNode && el.getRootNode()) || document;
+      let byForm = _grpCache.get(root);
+      if (!byForm) {
+        byForm = new Map();
+        let q = [];
+        try { q = Array.from(root.querySelectorAll('input[type=radio][name]')); } catch (e) {}
+        for (const o of q) {
+          let f = null; try { f = o.form; } catch (e) {}
+          let m = byForm.get(f);
+          if (!m) { m = new Map(); byForm.set(f, m); }
+          const k = o.getAttribute('name') || '';
+          m.set(k, (m.get(k) || 0) + 1);
+        }
+        _grpCache.set(root, byForm);
+      }
+      let f = null; try { f = el.form; } catch (e) {}
+      const m = byForm.get(f);
+      // A GROUP OF ONE DISCRIMINATES NOTHING, so it is not printed. There is no
+      // other member for this row to be confused with, and the key would be the
+      // wire name alone — which `(post-key)` already carries when it is the only
+      // identity the control has. "More than one member" is a structural fact
+      // about the document, not a magnitude judgement (#29's own distinction).
+      return ((m && m.get(nm)) || 0) >= 2 ? nm : '';
+    } catch (e) { return ''; }
   };
   // DROP LEDGER. The collector could not explain its own omissions: ~17 bare
   // `return`s in the element loop and four destructive post-passes removed
@@ -7134,6 +7229,29 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
   const INTERACTIVE_ROLES = new Set(['button','link','menuitem','menuitemcheckbox','menuitemradio',
     'tab','checkbox','radio','switch','option','combobox','searchbox','textbox',
     'slider','spinbutton','treeitem']);
+  // THE CURSOR KEYWORDS THAT DECLARE A DRAG AFFORDANCE, exactly as `cursor:
+  // pointer` declares a clickable one. We read `pointer` and nothing else, so an
+  // element whose ONLY declaration was `cursor: col-resize` existed for no tool:
+  // a column-resize grip, a split-pane gutter, a div-drawn slider track. Measured
+  // live on a page whose entire purpose is one resize handle — `read_page`
+  // returned "[NO interactive elements found (page has text but zero controls)]"
+  // and BOTH causes it offered were false (the page was settled, by its own
+  // readiness banner at 60294ms, and there is no frame). React 17+ delegates
+  // onMouseDown to the root container, so listener_tag.js never tags the grip;
+  // it has no role, no text and no tabindex. The cursor was the one thing the
+  // page said about it, and it said it in the way CSS provides for saying it.
+  //
+  // THIS IS NOT A WORDLIST AND NOT A THRESHOLD (principle 1). It is the CSS UI
+  // spec's own enumeration: the resizing-and-scrolling group (`*-resize`,
+  // `all-scroll`) and the drag-and-drop group (`grab`, `grabbing`), plus `move`.
+  // Taken as the whole group rather than a chosen subset, because admitting
+  // `nwse-resize` while omitting `se-resize` would be a list someone thought of
+  // (#18's asymmetry is a list disagreeing with itself one scope away).
+  // DELIBERATELY ABSENT: `copy`, `alias`, `no-drop`, `not-allowed`. Those are
+  // drag FEEDBACK shown while a drag is already in progress, and the last two
+  // declare the opposite — that the thing under the pointer will NOT accept it.
+  // dup:dragcursor
+  const DRAG_CURSORS = new Set(['col-resize','row-resize','ew-resize','ns-resize','nesw-resize','nwse-resize','n-resize','e-resize','s-resize','w-resize','ne-resize','nw-resize','se-resize','sw-resize','all-scroll','grab','grabbing','move']);
   // AN ACTIVATION HANDLER ASSIGNED TO THE PROPERTY, in the SAME SET OF EVENTS
   // listener_tag.js tags when it is bound with addEventListener. Two passes
   // answering "did the page wire this up?" with two different lists is #21's
@@ -7632,7 +7750,8 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
     const SINGLE_ACT = new Set(['link', 'button', 'checkbox', 'radio', 'menuitem',
       'menuitemcheckbox', 'menuitemradio', 'option', 'tab', 'switch', 'treeitem']);
     try {
-      if (getComputedStyle(el).cursor === 'pointer') {
+      const _cur = getComputedStyle(el).cursor;
+      if (_cur === 'pointer') {
         let owner = null;
         let n = el.parentElement, hops = 0;
         while (n && hops++ < 6) {
@@ -7708,6 +7827,40 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
         // answered in the tree's identical-nested-row collapse instead, which merges
         // the refs onto one row and so cannot lose anything (CU5/CU6).
         if (_mine || _desc) return true;
+        return _drop(el, 'cursor-inherited-non-root');
+      }
+      // A DRAG CURSOR IS A DECLARATION; THE SAME INHERITANCE CORRECTION APPLIES.
+      // `cursor` is inherited, so a col-resize cursor on a <span> inside a
+      // resizable <th> is the TH's declaration — the error
+      // `contenteditable-non-root` corrects, and the one the pointer branch above
+      // corrects. Only the element that CHANGES the cursor declared anything, and
+      // "changed it" is decidable from two computed values with no owner-tag test
+      // and no threshold: if the composed parent's cursor is the same string,
+      // this element inherited it and said nothing of its own.
+      //
+      // WHY THIS NEEDS NO IDENTITY GUARD, unlike the pointer branch. That one may
+      // remove an element that would otherwise be ADMITTED, so it is bounded by
+      // "carries no identity at all" (CU4: a wider version lost 93 identities
+      // across 20 sites). This branch is only reached when every other signal has
+      // already returned false, so an element it declines was being dropped as
+      // `not-interactive` before this change existed. It is strictly additive:
+      // **no element admitted today can be dropped by it**, which is what makes
+      // the lost-identities guarantee (principle 3) safe here by construction
+      // rather than by measurement. DG5 is the fixture control, and
+      // tools/measure_drag_cursor.py reports the same property as `dropped`
+      // across the corpus — a reading above 0 there would mean this paragraph is
+      // wrong, which is why the probe prints it whether or not it fires.
+      //
+      // composedParent, not parentElement, because CSS inherits THROUGH a shadow
+      // boundary from the host — and a splitter inside a web component is the
+      // commonest real shape this admits. It also crosses frame boundaries, where
+      // CSS does not inherit; that costs at most one extra row for a frame whose
+      // own <html> sets a drag cursor, and erring toward admitting is the right
+      // direction for an existence rule.
+      if (DRAG_CURSORS.has(_cur)) {
+        let _pcur = '';
+        try { const _p = composedParent(el); if (_p) _pcur = getComputedStyle(_p).cursor; } catch (e2) {}
+        if (_pcur !== _cur) return true;
         return _drop(el, 'cursor-inherited-non-root');
       }
     } catch (e) {}
@@ -10362,6 +10515,11 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
       // What a checkbox/radio SUBMITS when checked, kept apart from `value`
       // because that key means CURRENT CONTENTS and a checkbox has none.
       submits: (() => { try { return el.__abSubmitValue || ''; } catch (e) { return ''; } })(),
+      // The radio button group this member belongs to — HTML's (tree, form owner,
+      // name) key. Empty for everything else, and for a group of one. See
+      // `_radioGroup` at the top of this function for why the name attribute is
+      // the declaration that reaches real pages and <legend> is not.
+      group: _radioGroup(el),
       text: buttonText,
       x: Math.round(ax), y: Math.round(ay),
       w: Math.round(aw), h: Math.round(ah),
@@ -10968,6 +11126,40 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
         if (e.near && e.submits) e.near = '';
       }
     }
+  }
+  // ...AND THE SAME QUESTION ASKED OF `group=`: does it distinguish anything HERE?
+  //
+  // `_radioGroup` already refuses a group of one — no group-mates, nothing to be
+  // confused with. This is the other half, and the corpus is what found it: of
+  // the 1,856 characters the key added across 105 frozen sites, **1,043 (56%)
+  // landed on two pages that declare exactly ONE radio group**. surveyjs is the
+  // clean case — eleven NPS radios labelled "0".."10", one group, so the listing
+  // repeated `group="nps-score_sq_6"` eleven times to separate rows that were
+  // already distinct and could not have belonged to anything else. That is #44's
+  // waste shape: a cost measured without its benefit cannot tell a targeted rule
+  // from an indiscriminate one.
+  //
+  // So the key prints only where more than one group is in play, which is #37's
+  // own rule for `near=` three lines above: a field every row shares distinguishes
+  // none of them and is dropped from all of them. "More than one" is a count of
+  // what the document declares, not a magnitude.
+  //
+  // A LONE RADIO COUNTS AS ITS OWN GROUP, because it is one: a page holding one
+  // real group plus a standalone radio still needs the real group's members
+  // marked, or the standalone reads as one of them.
+  //
+  // Scoped to THIS listing's entries, not the whole document, for the same reason
+  // `near=`'s dedup is: a page-level fact must not leak into a scoped read
+  // (#11/#26), and the question is whether the rows a reader is holding can be
+  // confused with each other.
+  {
+    const _gk = new Set();
+    let _solo = 0;
+    for (const e of out) {
+      if (!_isRadio(e.tag, e.type)) continue;
+      if (e.group) _gk.add(e.group); else _solo++;
+    }
+    if (_gk.size + _solo < 2) { for (const e of out) { if (e.group) e.group = ''; } }
   }
   // CONTAINER-ENTRY SUPPRESSION: an "interactive" element taller than the
   // viewport whose OWN descendants are already listed is a wrapper (nav-list
@@ -12062,7 +12254,25 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
       const items = members.map((m, i) => {
         let s = labs[i].slice(pre.length, suf ? labs[i].length - suf.length : undefined) || labs[i];
         if (/[\s|:]/.test(s)) s = JSON.stringify(s);
-        const flags = (m.active ? `(${m.active})` : '') + (m.disabled ? '(disabled)' : '') + (m.required ? '(required)' : '');
+        // THE THIRD MEMBER RENDERER, and the radio group key has to reach it too.
+        // The block header names the ARIA group it compacted, which is NOT the
+        // same thing as the HTML radio group and is not guaranteed to be one of
+        // them: measured on a fixture, a single `role=radiogroup` holding
+        // `name=aaa` and `name=bbb` inputs compacts into ONE block whose header
+        // reads `radiogroup "Mixed"` while the twelve refs belong to two
+        // mutually-exclusive sets. The tree got this right because it shares
+        // `_memberTok`; this renderer is the one #27/#31 did not unify, and
+        // shipping a notation that survives two folds and vanishes in the third
+        // is the #40/#41 defect exactly.
+        //
+        // Costs nothing anywhere else by construction rather than by measurement:
+        // `m.group` is set only on an `<input type=radio>`, and a cell only
+        // reaches this block with an EXPLICIT `role` in the gridcell/option/
+        // treeitem/menuitem/radio/row set — so the intersection is the redundant
+        // `<input type=radio role=radio>`, and every grid cell, option and
+        // menuitem pays zero.
+        const flags = (m.active ? `(${m.active})` : '') + (m.disabled ? '(disabled)' : '') + (m.required ? '(required)' : '')
+                    + (m.group ? ` group=${JSON.stringify(m.group)}` : '');
         return `${m.mmid}:${s}${flags}`;
       }).join(' ');
       const m0 = members[0];
@@ -13204,6 +13414,11 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
     // bug let it suppress the element's own visible text (lobste.rs tag "web"
     // rendered as just near="<story title>", unfindable by its label).
     if (e.near && e.near !== e.name && e.near !== e.text) identity += ` near=${JSON.stringify(e.near)}`;
+    // WHICH RADIO GROUP, so two members of DIFFERENT groups are not two
+    // byte-identical rows that do opposite things. Appended AFTER the identity
+    // fallbacks above on purpose: those are guarded by `!identity`, so adding a
+    // field before them would let a group key suppress a control's own text.
+    if (e.group) identity += ` group=${JSON.stringify(e.group)}`;
     // detail='full' fields. href/src are what a compact listing structurally
     // cannot express, so they are the whole point of the level.
     if (e.href) identity += ` href=${JSON.stringify(e.href)}`;
@@ -13843,6 +14058,9 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
     if (has(e => e.near))        L.push(`  - near="..." — nearest visible text: a HINT for unnamed fields, never the real name.`);
     if (has(e => e.value))       L.push(`  - value="..." — CURRENT CONTENTS; empty/absent means blank.`);
     if (has(e => e.submits))     L.push(`  - submits="..." — what a checkbox/radio POSTS when checked. NOT its state: whether it is ticked is the (checked) flag, and its absence means unticked.`);
+    // Only when the notation is actually in the body (#13/#37): a page with one
+    // radio group, or none, pays nothing for this line.
+    if (has(e => e.group))       L.push(`  - group="..." — which RADIO GROUP, as the page declares it (HTML's form owner + name attribute): a wire key, not a label. Members are mutually exclusive — picking one unpicks its group-mates and leaves other groups alone — so two rows that read alike but differ here are different controls. Absent when the group has one member.`);
     if (has(e => e.placeholder)) L.push(`  - placeholder="..." — a format HINT, not a value.`);
     // NAME THE TOKENS ACTUALLY PRESENT, not a fixed four. `activeHint` also returns
     // `pressed`, and the `data-state` branch returns `active`, `open` and `on` — so on
@@ -15462,6 +15680,13 @@ function _deepInspectPage(labels) {
   // cannot see what the collector admits sends the next reader hunting in the
   // wrong place, which is the whole reason this function exists.
   const _hasHandlerProp = (el) => { try { for (const k of ['onclick','onpointerdown','onmousedown','ontouchstart','onpointerup','onmouseup']) if (typeof el[k] === 'function') return true; } catch (e) {} return false; };
+  // dup:dragcursor — same reason as dup:handlerprop directly above. This
+  // function is injected separately and loses its closure, so the duplication is
+  // FORCED; what was missing on the handler family was enforcement, and DG9 pins
+  // these two copies byte-identical. A diagnostic that reports
+  // `isInteractive: false` for an element the collector ADMITS is #18's
+  // asymmetry inside the one function whose job is explaining the collector.
+  const DRAG_CURSORS = new Set(['col-resize','row-resize','ew-resize','ns-resize','nesw-resize','nwse-resize','n-resize','e-resize','s-resize','w-resize','ne-resize','nw-resize','se-resize','sw-resize','all-scroll','grab','grabbing','move']);
   const vw = window.innerWidth || document.documentElement.clientWidth;
   const vh = window.innerHeight || document.documentElement.clientHeight;
 
@@ -15479,7 +15704,8 @@ function _deepInspectPage(labels) {
            ['button','link','menuitem','menuitemcheckbox','menuitemradio','tab','checkbox','radio','switch','option','combobox','searchbox','textbox','slider','spinbutton','treeitem'].includes(t.toLowerCase()))
       || el.hasAttribute('onclick') || _hasHandlerProp(el)
       || el.hasAttribute('tabindex') || el.isContentEditable
-      || (cs && cs.cursor === 'pointer');
+      || (cs && cs.cursor === 'pointer')
+      || (cs && DRAG_CURSORS.has(cs.cursor));
     const visible = cs ? (r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity || '1') > 0) : false;
     const inViewport = r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
     let clickable = null;

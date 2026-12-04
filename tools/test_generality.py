@@ -356,6 +356,137 @@ async def main():
               str(sorted({str(d.get("rule")) for d in (_cled.get("dropped") or [])})[:6]))
         await cu.close()
 
+        # ---- DG: a DRAG cursor is a declaration, and we only ever read `pointer` --
+        # `cursor: col-resize` / `grab` / `move` declare a DRAGGABLE affordance in
+        # exactly the way `cursor: pointer` declares a clickable one — same source
+        # (computed style), same spec, no wordlist and no threshold. Reading only
+        # `pointer` left one interaction family with no row at all: resizable
+        # columns, split-pane gutters, div-drawn sliders. Measured live on a page
+        # whose entire purpose is a column-resize grip: `read_page` returned
+        # "[NO interactive elements found (page has text but zero controls)]" and
+        # both causes it offered were false — the page was settled (its own
+        # readiness banner said 60294ms since the last DOM change) and there is no
+        # frame. React 17+ delegates onMouseDown to the root, so listener_tag.js
+        # never tags the grip; it has no role, no text, no tabindex.
+        #
+        # DG3/DG8 ARE THE LOAD-BEARING HALVES, for the reason CU exists: `cursor`
+        # is INHERITED, so a col-resize cursor on a <span> inside a resizable <th>
+        # is the TH's declaration. Only the element that CHANGES the cursor said
+        # anything, and the fixtures pin BOTH that the declaring element is listed
+        # and that its children are not re-listed under it.
+        #
+        # EVERY FIXTURE IS ON ONE PAGE so none can pass by configuration, and the
+        # `cursor:default` div (DG4) is the control that "admit everything" fails.
+        dg = await browser.new_page(viewport={"width": 900, "height": 700})
+        await dg.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        # add_init_script only affects documents created AFTER it (C14).
+        await dg.goto("about:blank")
+        await dg.set_content(
+            "<!doctype html><meta charset=utf-8><body style='margin:0'>"
+            "<p>A page whose only control is a resize grip.</p>"
+            # The live shape: a bare grip. No role, no text, no tabindex, no handler.
+            "<div id=grip style='cursor:col-resize;width:8px;height:120px;background:#ccc'></div>"
+            # The inheritance shape: the <th> declares it, the <span> inherits it.
+            # The span MUST carry text, or "it got no row" is satisfied by the
+            # unlabeled-element sweep rather than by the rule under test.
+            "<table><thead><tr><th id=rth style='cursor:col-resize;width:140px'>"
+            "<span id=rspan>Name</span></th></tr></thead>"
+            "<tbody><tr><td>Ada</td></tr></tbody></table>"
+            # CONTROL: declares nothing. `cursor:default` is the browser default
+            # made explicit, and prose is not an affordance.
+            "<div id=plain style='cursor:default;width:200px;height:30px'>Just prose</div>"
+            # CONTROL: the pointer branch is untouched by this change.
+            "<div id=ptr style='cursor:pointer;width:200px;height:30px'>Pointer div</div>"
+            # CONTROL: already admitted by its handler BEFORE this change — the new
+            # branch is reached only after every other signal has said no, so it
+            # cannot reroute or relabel an element that already had one.
+            "<div id=onc onclick='void 0' style='cursor:move;width:200px;height:30px'>Drag me</div>"
+            # A grab-draggable carousel, the other half of the family.
+            "<div id=grab style='cursor:grab;width:300px;height:60px;background:#eef'>"
+            "<span id=gspan>carousel item</span></div></body>")
+        # CSS INHERITS THROUGH A SHADOW BOUNDARY from the host, which is why the
+        # rule walks composedParent rather than parentElement: a shadow child's
+        # parentElement is null, so a parentElement implementation would call the
+        # inherited cursor its own and print the splitter twice. Web components are
+        # where real splitters live, so this is not a corner.
+        await dg.evaluate(
+            "()=>{const h=document.createElement('div');h.id='shost';"
+            "h.style.cssText='cursor:row-resize;width:260px;height:40px;background:#efe';"
+            "document.body.appendChild(h);"
+            "const r=h.attachShadow({mode:'open'});"
+            "r.innerHTML='<div id=sin style=\"width:200px;height:20px\">pane divider</div>';"
+            "return 1;}")
+        await dg.wait_for_timeout(150)
+        _dgtree = await dg.evaluate(
+            "(function(){ " + COLLECT
+            + "; return _collectInteractivePage(false,null,'compact',false,false,'tree'); })()")
+        _dgled = await dg.evaluate(
+            "(function(){ " + COLLECT
+            + "; return _collectInteractivePage(false,null,'compact',true,false,'tree'); })()")
+        # Resolve ids to the refs the listing prints, so a check names the ELEMENT
+        # it means rather than matching on a label that another row could carry.
+        _dgid = await dg.evaluate(
+            "()=>{const o={};for(const k of ['grip','rth','rspan','plain','ptr','onc','grab','gspan','shost'])"
+            "{const e=document.getElementById(k);o[k]=e?e.getAttribute('mmid'):null;}"
+            "const h=document.getElementById('shost');"
+            "const s=h&&h.shadowRoot?h.shadowRoot.getElementById('sin'):null;"
+            "o['sin']=s?s.getAttribute('mmid'):null;return o;}")
+        _dgrows = [l for l in _dgtree.splitlines() if "ref_" in l and "|" in l]
+
+        def _dgref(key):
+            """Rows whose own ref is this element's mmid (not a row merely quoting it)."""
+            m = _dgid.get(key)
+            if not m:
+                return []
+            return [l for l in _dgrows if re.search(r"\bref_" + re.escape(str(m)) + r"\b", l)]
+
+        check("DG1 a bare col-resize grip — no role, no text, no tabindex, no handler"
+              " — gets a row, where the page's only declaration is the cursor",
+              len(_dgref("grip")) == 1,
+              " / ".join(r.strip()[:46] for r in _dgrows) or "NO ROWS AT ALL")
+        check("DG2 a grab-draggable carousel is a control too, not only resize grips",
+              len(_dgref("grab")) == 1,
+              next((r.strip()[:60] for r in _dgref("grab")), "ABSENT"))
+        check("DG3 the <th> that DECLARES col-resize is listed, and the span that"
+              " merely INHERITS it does not get a second row",
+              len(_dgref("rth")) == 1 and len(_dgref("rspan")) == 0,
+              f"th={len(_dgref('rth'))} span={len(_dgref('rspan'))} :: "
+              + " / ".join(r.strip()[:34] for r in _dgrows))
+        check("DG4 CONTROL: a cursor:default div with prose is still NOT a control"
+              " — 'admit everything' fails here",
+              len(_dgref("plain")) == 0 and "Just prose" not in _dgtree,
+              next((r.strip()[:60] for r in _dgref("plain")), "absent, as it should be"))
+        check("DG5 CONTROL: an element that already had a handler is admitted and"
+              " labelled exactly as before — the branch is strictly additive",
+              len(_dgref("onc")) == 1 and any('"Drag me"' in r for r in _dgref("onc")),
+              next((r.strip()[:60] for r in _dgref("onc")), "ABSENT"))
+        check("DG6 CONTROL: the pointer branch is untouched",
+              len(_dgref("ptr")) == 1,
+              next((r.strip()[:60] for r in _dgref("ptr")), "ABSENT"))
+        check("DG7 the inherited span's removal is RECORDED as an inheritance"
+              " correction, so the ledger can answer why it has no row",
+              any(str(d.get("rule")) == "cursor-inherited-non-root"
+                  and str(d.get("mmid")) == str(_dgid.get("rspan"))
+                  for d in (_dgled.get("dropped") or [])),
+              str([(d.get("mmid"), d.get("rule")) for d in (_dgled.get("dropped") or [])
+                   if str(d.get("rule")) == "cursor-inherited-non-root"][:4]))
+        check("DG8 CSS inherits THROUGH a shadow host, so a splitter inside a shadow"
+              " root whose HOST declares the cursor is listed once, not twice",
+              len(_dgref("shost")) == 1 and len(_dgref("sin")) == 0,
+              f"host={len(_dgref('shost'))} inner={len(_dgref('sin'))} "
+              f"(ids {_dgid.get('shost')}/{_dgid.get('sin')})")
+        await dg.close()
+        # DG9: the two copies cannot drift. `_deepInspectPage` is injected
+        # separately and loses its closure, so the set is duplicated by force (#21,
+        # the shape dup:handlerprop and dup:markcut already carry). A diagnostic
+        # that reports `isInteractive: false` for an element the collector ADMITS
+        # is #18's asymmetry inside the one function whose job is explaining the
+        # collector, so the two must state the same rule.
+        _dgdup = [l.strip() for l in BG.splitlines() if "const DRAG_CURSORS = new Set(" in l]
+        check("DG9 both dup:dragcursor copies declare the identical set",
+              len(_dgdup) == 2 and len(set(_dgdup)) == 1,
+              f"{len(_dgdup)} cop(ies), {len(set(_dgdup))} distinct")
+
         # ---- C: combobox state without English ----------------------------------
         e = ent.get("gk-empty")
         check("C1 class-marked placeholder ('Bitte wählen') reads as unselected, not a value",

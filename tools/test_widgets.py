@@ -3657,6 +3657,270 @@ async def main():
               " // ".join(l.strip()[:72] for l in _radios))
         await nrp.close()
 
+        # ---- GRP1..GRP9: WHICH RADIO GROUP, so two rows that read alike are
+        # not two refs that do OPPOSITE things ------------------------------
+        # Two <fieldset>s offering the same options produced BYTE-IDENTICAL rows:
+        #   ref_7  | input[radio] name="Basic" submits="basic"
+        #   ref_13 | input[radio] name="Basic" submits="basic"
+        # "Select Basic in the Support group" is unanswerable from that listing,
+        # and clicking the wrong one deselects a sibling the right one does not
+        # touch. This is the discrimination failure no presence, name-correctness
+        # or reachability ruler can see -- both rows exist, both are named
+        # correctly, both are reachable, and the listing still does not determine
+        # the action.
+        #
+        # HTML defines the radio button group exactly (same tree, same form owner,
+        # same `name`, type=radio), so this is a declaration repeated, not a
+        # heuristic. Measured on the frozen corpus over the 120 radios the
+        # collector STAMPED (not kept -- `_walkInject` marks more than become
+        # entries): the name attribute reaches 119, a legend-named <fieldset>
+        # reaches 0, a named role=radiogroup/group reaches 20.
+        grp = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await grp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await grp.goto("about:blank")
+        await grp.set_content(
+            "<main>"
+            "<fieldset><legend>Plan</legend>"
+            "<label>Basic <input type=radio name=plan value=basic></label>"
+            "<label>Pro <input type=radio name=plan value=pro checked></label>"
+            "</fieldset>"
+            "<fieldset><legend>Support</legend>"
+            "<label>Basic <input type=radio name=support value=basic></label>"
+            "<label>Pro <input type=radio name=support value=pro></label>"
+            "</fieldset>"
+            # A radio whose group has no other member: nothing to be confused
+            # with, so nothing to say.
+            "<section><label>Alone <input type=radio name=solo value=x></label></section>"
+            # Two checkboxes sharing a name, and a named text input: neither is a
+            # radio group, and HTML declares no group for either.
+            "<section><label>Red <input type=checkbox name=colors value=r></label>"
+            "<label>Blue <input type=checkbox name=colors value=b></label>"
+            "<label>Query <input type=text name=q></label></section>"
+            "</main>")
+        await grp.wait_for_timeout(180)
+
+        async def _listing(page, fmt):
+            return str(await page.evaluate(
+                "(function(){ " + COLLECT + "; return _collectInteractivePage("
+                "false, null, 'compact', false, false, %r); })()" % fmt))
+
+        g_tree = await _listing(grp, "tree")
+        g_flat = await _listing(grp, "flat")
+
+        def _rows(text, needle=""):
+            return [l.strip() for l in text.splitlines()
+                    if l.lstrip().startswith("ref_") and needle in l]
+
+        def _ident(line):
+            """The row as a reader sees it, ref removed -- the same question
+            audit_discrimination asks of every printed row."""
+            return re.sub(r"^(?:ref_[\w:]+ )+\| ", "", line.strip())
+
+        # GRP1 is the defect itself, asserted in BOTH formats because the
+        # collision is in both and a fix that reached only the default would
+        # leave `format="flat"` broken (the trap #27 records for `section=`).
+        _basic_t = [_ident(l) for l in _rows(g_tree, '"Basic"')]
+        _basic_f = [_ident(l) for l in _rows(g_flat, '"Basic"')]
+        check("GRP1 two radios of DIFFERENT groups that read alike stop being "
+              "byte-identical rows, in both formats",
+              len(_basic_t) == 2 and _basic_t[0] != _basic_t[1]
+              and len(_basic_f) == 2 and _basic_f[0] != _basic_f[1],
+              " // ".join(_basic_t) or "(no Basic rows)")
+        check("GRP2 ...and what separates them is the group the PAGE declared, "
+              "not anything we invented",
+              'group="plan"' in g_tree and 'group="support"' in g_tree
+              and 'group="plan"' in g_flat and 'group="support"' in g_flat,
+              " // ".join(_rows(g_tree, "[radio]")) or "(no radio rows)")
+        # CONTROL. Presence is asserted FIRST: a check that looks up a missing
+        # element passes vacuously, and "Alone" has to be on the page for its
+        # lack of a key to mean anything.
+        _alone = _rows(g_tree, '"Alone"')
+        check("GRP3 CONTROL: a radio whose group has ONE member gains no key — a "
+              "discriminator that discriminates nothing is dropped",
+              len(_alone) == 1 and "group=" not in _alone[0],
+              _alone[0] if _alone else "(the lone radio is not listed at all)")
+        # CONTROL. HTML defines no checkbox group, and the functional difference
+        # is the argument: a radio's membership decides what a click DOES.
+        _boxes = _rows(g_tree, "[checkbox]")
+        _text = _rows(g_tree, "[text]")
+        check("GRP4 CONTROL: two same-named CHECKBOXES and a named text input "
+              "gain no key — this reads HTML's radio group, not any name attribute",
+              len(_boxes) == 2 and len(_text) == 1
+              and all("group=" not in l for l in _boxes + _text),
+              " // ".join(_boxes + _text) or "(no checkbox/text rows)")
+        check("GRP8 a notation that appears has a legend line that explains it",
+              g_tree.count("  - group=") == 1 and "mutually exclusive" in g_tree
+              and g_flat.count("  - group=") == 1,
+              next((l.strip()[:90] for l in g_tree.splitlines()
+                    if l.startswith("  - group=")), "NO LEGEND LINE"))
+        await grp.close()
+
+        # GRP5/GRP5b: FOLDING MUST NOT DELETE STATE. A fold is exactly where a
+        # radio group lands -- identical siblings are what folds -- and #40 and
+        # #41 each shipped a notation that printed on a loose row and vanished
+        # inside one. Six identical siblings is the tree's fold threshold.
+        gfp = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await gfp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await gfp.goto("about:blank")
+        await gfp.set_content(
+            "<main><form><div>" + "".join(
+                "<label>%s <input type=radio name=%s value=%s></label>" % (lab, g, lab.lower())
+                for g in ("primary", "accent") for lab in ("Red", "Green", "Blue"))
+            + "</div></form></main>")
+        await gfp.wait_for_timeout(180)
+        gf_tree = await _listing(gfp, "tree")
+        gf_flat = await _listing(gfp, "flat")
+        _fold_t = next((l for l in gf_tree.splitlines() if "6×" in l), "")
+        _fold_f = next((l for l in gf_flat.splitlines() if "6×" in l), "")
+        check("GRP5 the group key survives a FOLD, in both formats",
+              bool(_fold_t) and bool(_fold_f)
+              and _fold_t.count('group="primary"') == 3 and _fold_t.count('group="accent"') == 3
+              and _fold_f.count('group="primary"') == 3 and _fold_f.count('group="accent"') == 3,
+              (_fold_t.strip()[:190] or "(nothing folded — the fixture must give the "
+                                        "tree 6 identical siblings)"))
+        # The same assertion stated as what a READER gets: without the key the
+        # fold is three indistinguishable pairs sharing one line.
+        _mem = re.findall(r'(?<![0-9])\d+:("(?:[^"\\]|\\.)*")((?: group="(?:[^"\\]|\\.)*")?)',
+                          _fold_t)
+        check("GRP5b ...so a fold of two groups is six distinguishable members, "
+              "not three indistinguishable pairs",
+              len(_mem) == 6 and len({m[0] + m[1] for m in _mem}) == 6,
+              " ".join(m[0] + m[1] for m in _mem) or "(no fold members parsed)")
+        await gfp.close()
+
+        # GRP6: "same tree" is the spec's own word for the group's scope, so
+        # `getRootNode()` makes the rule correct inside a shadow root for free --
+        # which matters because the collector pierces open and closed roots. The
+        # light-DOM group beside it is what puts more than one group in the
+        # listing, which the gate below requires, and it doubles as proof that the
+        # two trees stay separate rather than merging on the shared attribute.
+        gsp = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await gsp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await gsp.goto("about:blank")
+        await gsp.set_content(
+            "<main><label>L1 <input type=radio name=light value=a></label>"
+            "<label>L2 <input type=radio name=light value=b></label>"
+            "<div id=h></div></main><script>"
+            "const r=document.getElementById('h').attachShadow({mode:'open'});"
+            "r.innerHTML='<label>S1 <input type=radio name=mode value=a></label>"
+            "<label>S2 <input type=radio name=mode value=b></label>';</script>")
+        await gsp.wait_for_timeout(200)
+        gs = await _listing(gsp, "tree")
+        check("GRP6 a group living inside a SHADOW ROOT is resolved — the spec's "
+              "scope is the tree, which getRootNode() answers",
+              gs.count('group="mode"') == 2 and gs.count('group="light"') == 2,
+              " // ".join(_rows(gs, "[radio]")) or "(no radio rows in the shadow root)")
+        await gsp.close()
+
+        # GRP9 CONTROL, and it is what keeps the key from being a tax on every
+        # form: a page declaring exactly ONE radio group prints no key, because
+        # there is nothing its members could be confused with. #37's rule for
+        # `near=` -- a field every row shares distinguishes none of them.
+        # The corpus is what forced this: of the characters the key added across
+        # 105 frozen sites, 56% landed on two pages with a single group, one of
+        # them repeating `group="nps-score_sq_6"` on eleven radios already
+        # labelled "0".."10". Without this check, "print it on every radio" would
+        # satisfy GRP1/GRP2/GRP5/GRP6 and tax every form on the web.
+        g1p = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await g1p.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await g1p.goto("about:blank")
+        await g1p.set_content(
+            "<main><form>" + "".join(
+                "<label>%d <input type=radio name=nps value=%d></label>" % (i, i)
+                for i in range(4)) + "</form></main>")
+        await g1p.wait_for_timeout(150)
+        g1 = await _listing(g1p, "tree")
+        check("GRP9 CONTROL: a page declaring ONE radio group prints no key and "
+              "no legend line — a discriminator every row shares discriminates none",
+              "group=" not in g1 and g1.count("[radio]") >= 4,
+              " // ".join(_rows(g1, "[radio]"))
+              or next((l.strip()[:120] for l in g1.splitlines() if "×" in l), "(nothing listed)"))
+        await g1p.close()
+
+        # GRP7 CONTROL, and it must pass in BOTH arms: a page with no
+        # multi-member radio group pays NOTHING -- no row token and no legend
+        # line. Without it "print the key on every input" would satisfy every
+        # check above while taxing every form on the web.
+        gnp = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await gnp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await gnp.goto("about:blank")
+        await gnp.set_content(
+            "<main><button>Go</button><input type=text name=q>"
+            "<label>Terms <input type=checkbox name=tos value=1></label></main>")
+        await gnp.wait_for_timeout(150)
+        gn = await _listing(gnp, "tree")
+        check("GRP7 CONTROL: a page with no multi-member radio group emits "
+              "neither the key nor its legend line",
+              "group=" not in gn and len(_rows(gn)) >= 3,
+              " // ".join(_rows(gn)) or "(the fixture listed nothing — vacuous)")
+        await gnp.close()
+
+        # GRP10: HTML makes `type` ASCII case-INSENSITIVE and the structured entry
+        # stores the RAW attribute (`type: el.getAttribute('type')`), so a
+        # case-sensitive "is this a radio" test in the gate above skips
+        # `<INPUT TYPE=RADIO>` -- and then, seeing only one group, blanks the key
+        # on the group it DID see. Caught before shipping by reading what the
+        # field holds rather than one lowercase fixture; this is the guard.
+        # (`input[type=radio]` in a selector already matches either case, which is
+        # HTML's own case-insensitive-attribute rule and is measured here too.)
+        gup = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await gup.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await gup.goto("about:blank")
+        await gup.set_content(
+            "<main><form>"
+            "<label>Up A <INPUT TYPE=RADIO NAME=upper VALUE=a></label>"
+            "<label>Up B <INPUT TYPE=RADIO NAME=upper VALUE=b></label>"
+            "<label>Lo A <input type=radio name=lower value=a></label>"
+            "<label>Lo B <input type=radio name=lower value=b></label>"
+            "</form></main>")
+        await gup.wait_for_timeout(150)
+        gu = await _listing(gup, "tree")
+        check("GRP10 an UPPERCASE-typed radio group counts as a group, so a page "
+              "mixing the two spellings keeps both keys",
+              gu.count('group="upper"') == 2 and gu.count('group="lower"') == 2,
+              " // ".join(l.strip() for l in gu.splitlines()
+                          if l.lstrip().startswith("ref_")) or "(no rows)")
+        await gup.close()
+
+        # GRP11/GRP11b: THE THIRD MEMBER RENDERER. #7's >=10-cell ARIA block
+        # compacts a grid/listbox/radiogroup into one `mmid:label` line, and it is
+        # the one fold #27/#31 did not unify onto `_memberTok` -- so a notation
+        # can survive both other folds and vanish here, which is #40/#41's defect.
+        # The block header names the ARIA group, which is NOT the HTML radio
+        # group: one `role=radiogroup` holding `name=aaa` and `name=bbb` inputs
+        # compacts into ONE block of twelve refs belonging to two mutually
+        # exclusive sets. Found by probing the renderer, not by reading it.
+        gcp = await browser.new_page(viewport={"width": 1280, "height": 1600})
+        await gcp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await gcp.goto("about:blank")
+        await gcp.set_content(
+            "<main><div role=radiogroup aria-label='Mixed'>"
+            + "".join("<label>A%d <input type=radio role=radio name=aaa value=%d></label>" % (i, i)
+                      for i in range(6))
+            + "".join("<label>B%d <input type=radio role=radio name=bbb value=%d></label>" % (i, i)
+                      for i in range(6))
+            + "</div>"
+            # CONTROL population: a listbox of options is compacted by the SAME
+            # renderer and must gain nothing -- the key is about radio groups, and
+            # an option is not in one.
+            + "<div role=listbox aria-label='Cities'>"
+            + "".join("<div role=option>City%d</div>" % i for i in range(12))
+            + "</div></main>")
+        await gcp.wait_for_timeout(220)
+        gc_flat = await _listing(gcp, "flat")
+        _blk = next((l for l in gc_flat.splitlines() if "radiogroup" in l and "cells" in l), "")
+        check("GRP11 the key reaches the >=10-cell ARIA compact block too, so a "
+              "block whose header names ONE ARIA group still tells its two HTML "
+              "groups apart",
+              _blk.count('group="aaa"') == 6 and _blk.count('group="bbb"') == 6,
+              _blk.strip()[:200] or "(no compact block — the fixture must exceed the cell threshold)")
+        _lb = next((l for l in gc_flat.splitlines() if "listbox" in l and "cells" in l), "")
+        check("GRP11b CONTROL: a listbox compacted by that same renderer gains "
+              "nothing — grid cells, options and menuitems pay zero",
+              bool(_lb) and "group=" not in _lb,
+              _lb.strip()[:160] or "(no listbox block — the control is vacuous)")
+        await gcp.close()
+
         # ---- RC1/RC1b: THE RECORD THE CONTEXT CAME FROM, NAMED -------------
         # search_page reports the ATTRIBUTION unit (the element whose own text
         # first contains the match, #32) and quotes context from the nearest
