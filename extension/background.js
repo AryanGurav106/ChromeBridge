@@ -13762,13 +13762,18 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
       })();
       L.push(`  - NOTE: ${_ah} interactive element(s) are NOT listed because an`
            + ` ancestor is aria-hidden="true"${_ahN ? ` (${_ahN} of them carry their own label or text)` : ''}.`
-           + ` That attribute is the page declaring them absent from the accessibility tree;`
-           + ` WHY it did is not knowable from here, and the usual causes need different`
-           + ` things from you: (a) something IS open — a dialog, menu or popover — and a`
-           + ` focus trap marked the rest of the page hidden while it is, so dismissing or`
-           + ` completing it brings the page back; (b) a CLOSED menu/panel kept in the DOM,`
-           + ` which needs nothing; (c) a library's duplicate markup, e.g. mobile and`
-           + ` desktop copies of one nav, which also needs nothing.`
+           // COMPRESSED, AND ALL THREE CAUSES STAY. An agent met this note at
+           // ELEVEN LINES above a dialog subtree of three rows and asked for the
+           // branch to collapse once the banner has named the open surface. I
+           // tried that and AH1/AH2 refused it, correctly: (b) and (c) need
+           // NOTHING from the reader, so pointing someone at "dismiss the
+           // dialog" because one happens to be open is #33's defect with a
+           // softer verb. What was actually long is the prose, not the list.
+           + ` The page declares them absent from the accessibility tree; WHY is not`
+           + ` knowable here, and the causes need different things from you:`
+           + ` (a) something IS open and a focus trap hid the rest — dismiss or complete`
+           + ` it; (b) a CLOSED menu/panel kept in the DOM — nothing; (c) duplicate`
+           + ` markup, e.g. a mobile and a desktop copy of one nav — nothing.`
            + (dialogOpen ? ` A dialog IS open (see the banner above), which is consistent with (a)`
                         + ` — though whether it is WHY these elements are hidden is not knowable`
                         + ` from one read, since they may have been hidden before it opened.`
@@ -13801,7 +13806,13 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
            // returned it, and clicking its ref worked. An agent that trusted
            // this sentence would have spent a call on a tool that cannot
            // answer -- #33's class, in the note written to end #33's class.
-           + ` To REACH one of these, use query_elements(selector): it queries the`
+           // SAY WHAT TO PASS, NOT JUST WHICH TOOL. An agent on a breadcrumb task
+           // -- where MUI renders every separator as an aria-hidden <li>, i.e. the
+           // task's entire discriminator -- followed this sentence to the right
+           // tool and then needed `include_text:true` to see what those elements
+           // SAY. It worked it out; the note knew and did not mention it.
+           + ` To REACH one of these, use query_elements(selector) with`
+           + ` include_text:true to see the text they carry: it queries the`
            + ` RENDERED document rather than this listing, so it returns`
            + ` aria-hidden elements. An element ALREADY on the page when you last`
            + ` read it comes back with its ref; one rendered since does not, because`
