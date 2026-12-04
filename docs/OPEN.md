@@ -1470,6 +1470,39 @@ Reproduction: `/private/tmp` probe in the session that found it; the markup is
 three `<tr onclick>` rows, the third holding
 `<div onclick><span>Unassigned</span><span role=img aria-label=edit onclick>✎</span></div>`.
 
+**SEVERITY CORRECTED DOWNWARDS BY MY OWN MEASUREMENT, and the correction is the
+useful part.** A second agent hit this independently on the same page and
+reported that "with twenty identically-structured rows this is the
+discrimination gap" — the input being indistinguishable from any other row's.
+That is NOT supported. Re-run with five rows where EVERY row is editable:
+
+```
+ref_5  | tr
+ ref_8  | div "Unassigned✎" near="Alpha Unassigned✎ Pending"
+ref_19 | tr
+ ref_22 | div "Unassigned✎" near="Gamma Unassigned✎ Pending"
+```
+
+Every row IS distinguishable, and the words are in the listing. The mechanism
+is #37's own rule working as specified: a `near=` hint that distinguishes
+nothing is dropped, so with ONE editable cell it is suppressed (which is the
+3-row shape above, where it genuinely looked absent) and with FIVE it is kept
+on all of them, because there it discriminates.
+
+**So what is left is two smaller things, and only one of them is a defect:**
+
+1. The `<tr>` prints nothing while the collector holds its label, and its
+   siblings print theirs — an asymmetry inside one table with no stated reason.
+   Cosmetic in a table that competes, load-bearing in one that does not.
+2. **The LEGEND disclaims the field that is doing the identifying.** It reads
+   `near="..." — nearest visible text: a HINT for unnamed fields, never the
+   real name.` Both agents acted on `near=` anyway because nothing stronger
+   existed, and one said so in as many words: "I acted on a hint the listing
+   tells me not to trust as identity." That sentence is TRUE (it is not the
+   element's accessible name) and it reads as "do not rely on this", which on a
+   repeated structure is the opposite of the advice an agent needs. A wording
+   change, not a collector change, and cheaper than either candidate above.
+
 ### 20. The Claude-in-Chrome arm cannot run — DEREGISTRATION CLEARED, a NEW block `BLOCKED ON THE USER`
 
 > **UPDATE 2026-11-19: the deregistration is GONE.** After the user's reload,

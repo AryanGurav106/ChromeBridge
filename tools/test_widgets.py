@@ -3307,6 +3307,33 @@ async def main():
               f"th_rows_with_near={[l.strip()[:70] for l in nb.splitlines() if 'near=' in l and '| th' in l]}")
         await nbp.close()
 
+        # ---- NB2c/NB2d: `near=` MUST NOT SILENTLY REWRITE THE TEXT ------------
+        # This path had `.replace(/\s*#\s*$/, '')` for the permalink anchor doc
+        # generators append to headings — and the HEADING path had already deleted
+        # that exact rule for the exact reason (W8: "a trailing '#' is NOT [an
+        # unambiguous glyph]: it is part of the name in 'C#', 'F#', 'Issue #'"),
+        # so the correct spelling was in the file 3,500 lines up. Measured live on a
+        # mantine inline-edit field: the page's hint reads `Format: TEAM-####` and
+        # `near=` printed `Format: TEAM-###`, one short, unmarked, while `help=` on
+        # the SAME ROW had it right. An agent reading the format rule off `near=`
+        # types a 3-digit code against a 4-digit pattern.
+        hp = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await hp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await hp.goto("about:blank")
+        await hp.set_content(
+            "<main><div>Format: TEAM-####</div><input id=h1 value='x'>"
+            "<div>Working with C#</div><input id=h2 value='y'></main>")
+        await hp.wait_for_timeout(150)
+        hs = str(await hp.evaluate(
+            "(function(){ " + COLLECT + "; return _collectInteractivePage(false); })()"))
+        check("NB2c `near=` keeps a trailing '#' that is part of the text",
+              "TEAM-####" in hs and "TEAM-###\"" not in hs,
+              f"rows={[l.strip()[:90] for l in hs.splitlines() if 'near=' in l]}")
+        check("NB2d ...including a single one, as in a language name",
+              "C#" in hs,
+              f"rows={[l.strip()[:90] for l in hs.splitlines() if 'near=' in l]}")
+        await hp.close()
+
         # ---- NB3-NB3c: A FIELD'S LABEL IS NOT ALWAYS A HEADING, AND THE HEADING
         # WALK HAD NO VISIBILITY TEST AT ALL.
         # Eval 6: the page renders «Направление» two lines above the destination

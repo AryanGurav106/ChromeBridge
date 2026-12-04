@@ -1903,7 +1903,19 @@ function _hitEcho(h, sel) {
     return ` The renderer hit-tests ${what}${deep} at that point, so there is no ref to act on`
       + ` — re-read the page, or take a screenshot if this should be a control.`;
   }
-  return ` The renderer hit-tests ${what}${deep} at that point — act on that ref to re-measure instead of reusing the coordinate.`;
+  // ACTING ON THAT REF TARGETS ITS CENTRE, WHICH IS USUALLY NOT WHY YOU USED A
+  // COORDINATE. This advice was unconditional and it is systematically wrong for
+  // the main reason a coordinate click exists: a point on a slider, a map, a
+  // canvas. Measured in eval 15 on mantine's alpha slider -- the echo named
+  // `ref_26 <div>`, the inset:0 gradient OVERLAY, and told the agent to act on
+  // it; ref_26 carries no slider semantics at all, and clicking it by ref would
+  // have hit its centre, i.e. alpha 0.5 where the task needed 0.4. The element
+  // that owns the handler and the role=slider is its PARENT. So the useful half
+  // -- what is under the point -- is kept, and the half that produces a wrong
+  // action is replaced by the fact that separates them.
+  return ` The renderer hit-tests ${what}${deep} at that point. Acting on that ref`
+    + ` targets its CENTRE, which is a different point — use it to re-measure only`
+    + ` if the centre is what you want.`;
 }
 
 async function computerOp(t, params) {
@@ -3099,13 +3111,18 @@ async function readinessNote(tabId, scopeMmid) {
     // (the page's, not the subtree's) and that on that app would have come back
     // STILL CHANGING every time. #33's class -- a note asserting a recovery
     // nobody verified -- in a note I wrote to fix #33's class.
-    return _withFade(`*** No DOM change could be attributed to the SUBTREE YOU SCOPED TO. The page ` +
-           `as a whole last changed ${m.sinceAny}ms ago, and nothing inside a page can have ` +
-           `changed more recently than the page did — so your subtree has been quiet for AT ` +
-           `LEAST that long.${sat} Attribution can be lost three ways (a record past the ` +
-           `per-batch store bound, a wrapped ring, or an element deeper than the containment ` +
-           `walk reaches), so if that number is small this is UNKNOWN rather than quiet; if it ` +
-           `is large, the subtree is settled` +
+    // COMPRESSED, NOT EVICTED (#26's legend precedent). A live agent met this
+    // tier at ~550 characters over four lines against a payload of THREE ROWS,
+    // and its own number -- 13975ms -- had already answered the question the
+    // other three lines spent 2x the payload explaining. The entailment and the
+    // three causes are kept because they are what make a SMALL number readable
+    // as UNKNOWN; what goes is the restatement. Gating the causes on "the
+    // number is small" would be the chosen threshold this branch exists to
+    // avoid, so the reader still decides from the number.
+    return _withFade(`*** Nothing attributable to the SUBTREE YOU SCOPED TO; the page last ` +
+           `changed ${m.sinceAny}ms ago, so your subtree has been quiet AT LEAST that long ` +
+           `(a small number means UNKNOWN rather than quiet — attribution is lost past the ` +
+           `per-batch store bound, on a wrapped ring, or below the containment walk)${sat}` +
            (bits.length ? `; also ${bits.join('; ')}` : '') + `. ***\n`, r);
   }
   if (m && m.since >= 0) {
@@ -9918,8 +9935,25 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
     // re-deriving "does this element have a name" a second way (#21).
     if (!accessibleName && (formyTags.has(tagL) || ceRoot || codeEditor || iconOnly)) {
       try {
-        // (trailing "#" = the permalink anchor doc generators append to headings)
-        const short = (s) => { s = (s || '').replace(/\s+/g, ' ').replace(/\s*#\s*$/, '').trim(); return (s && s.length <= 60) ? s : ''; };
+        // NO TRAILING-'#' STRIP HERE. This had
+        // `.replace(/\s*#\s*$/, '')`, for the permalink anchor doc generators
+        // append to headings — and the HEADING path deleted exactly that rule
+        // and replaced it with a structural one, because "a trailing '#' is NOT
+        // [an unambiguous permalink glyph]: it is part of the name in 'C#',
+        // 'F#', 'Issue #'". W8 pins it there. This copy kept the old spelling,
+        // which is PRINCIPLES 17 with the correct version already in the file.
+        // Measured in eval 15 on a mantine inline-edit field: the page's hint
+        // reads `Format: TEAM-####` and `near=` printed `Format: TEAM-###`,
+        // one '#' short, with no marker — while `help=` on the SAME ROW printed
+        // it correctly. An agent reading the format rule off `near=` types a
+        // 3-digit code against a 4-digit pattern. A silently ALTERED string is
+        // worse than a bounded one (#22): the convention is that an unmarked
+        // value is complete.
+        // Deleted rather than re-narrowed: a permalink anchor beside a FORM
+        // FIELD is not a shape anyone has seen, the heading path owns the case
+        // this was written for, and #24's precedent is that the reliable move
+        // is removal.
+        const short = (s) => { s = (s || '').replace(/\s+/g, ' ').trim(); return (s && s.length <= 60) ? s : ''; };
         // 1) preceding inline text/element within the field's own line.
         // Code-ish text ({};<>) is a snippet, not a label — skip it so the
         // heading walk below provides the hint instead.

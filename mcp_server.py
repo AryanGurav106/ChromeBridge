@@ -859,7 +859,7 @@ _BANNER_TIERS = (
     # way to go deep into a page, so that was the half that mattered.
     "DOM STABLE",
     "Minor DOM activity",
-    "No DOM change could be attributed",
+    "Nothing attributable to the SUBTREE",
     "PAGE IS STILL SETTLING",
 )
 
