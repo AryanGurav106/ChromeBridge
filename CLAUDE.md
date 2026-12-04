@@ -11807,6 +11807,142 @@ granted in the side panel is refused with the same message the agent gets.
     RENDERED count is **0 on 44 sites** — the grep was counting JS bundles.
 
 
+121. **THREE AGENTS IN ISOLATED WORKTREES, AND EACH CORRECTED MY BRIEF IN A WAY
+    WORTH MORE THAN THE TASK.** #120's twelve episodes produced four measured
+    declarations the listing does not print and a list of ways record/replay can
+    still act wrongly. This is the shipping pass: two collector changes with both
+    halves measured, one silent-wrong-answer fix in the flow runner, and the
+    generality/regression validation re-run on master after merging.
+
+    **WORKTREES, BECAUSE THREE AGENTS EDITING `background.js` IS THE CORRUPTION
+    HAZARD THE PROJECT MEMORY IS ABOUT.** Each produced a diff; merges
+    serialised through one hand. **Their base was ten commits behind master**,
+    which I caught mid-flight and told them, so each reported the LOGICAL change
+    — function, before and after text, reasoning — rather than assuming a
+    `git apply`. Both patches then applied clean with offsets and neither
+    touched the three regions master had moved (#120's ARIA state list, the
+    `near=` `short()`, the reworded echo), which I verified by grep rather than
+    by their word.
+
+    **A DRAG AFFORDANCE IS A DECLARATION AND WE ADMITTED ONE CURSOR VALUE.**
+    `isInteractive` tested `cursor === 'pointer'`, exact equality, so a
+    column-resize grip declaring `cursor: col-resize` was admitted by nothing:
+    no role, no text, no tabindex, and React 17+ delegates `onMouseDown` to the
+    root so the tagger never marks it. What ships is **the CSS UI spec's
+    complete resizing-and-scrolling group plus `grab`/`grabbing`/`move`**,
+    deliberately excluding `alias`, `copy`, `no-drop` and `not-allowed` — drag
+    FEEDBACK, and for the last two a declaration of refusal. **The agent widened
+    my eight-value brief and was right to**: admitting `nwse-resize` while
+    omitting `se-resize` is a list someone thought of; a spec group minus a
+    stated exclusion is not.
+    It is **strictly additive by construction** — the branch is reached only
+    after every other signal returns false — which is what makes the identity
+    guarantee safe rather than hopeful. Cost on 94 clean frozen sites, both arms
+    on ONE page load: entries **+0.130%**, chars median **+0.0000%** / mean
+    **+0.1189%**, 8 sites moving, **37 novel admissions, 0 dropped**, and every
+    one of the 37 is a real drag control whose own class name corroborates the
+    cursor (GoldenLayout splitters, Monaco sashes, desmos resizers, AdminLTE
+    card headers). **My own cost figure was 17 on 2 of 49 sites; the agent
+    measured 37 on 8 of 94** — same direction, ~2x, from the wider set and the
+    larger slice.
+    **A first run printed "the strictly-additive claim is FALSE" and it was
+    re-derived rather than reported.** Four repetitions gave `dropped` = 24, 1,
+    3, 6 with the listing moving in BOTH directions, and a drift control
+    reproduced it with the code held constant: replay churn on two of the 18
+    correctly-unstable sites #16 names. The counter still prints on every run.
+
+    **WHICH RADIO GROUP A RADIO BELONGS TO, AND THREE CORRECTIONS TO MY
+    EVIDENCE.** Two fieldsets whose option labels collide produced two
+    BYTE-IDENTICAL rows, so "select Basic in the Support group" was
+    unanswerable. HTML's `name` attribute is the spec's grouping key and
+    appeared nowhere. It prints as `group=`, a token of its own, because our
+    `name=` means ACCESSIBLE name and reusing it would deepen the collision #41
+    built `(post-key)` for. Verified by me on the fixture I had built before any
+    agent saw it: the two identical rows are now `group="plan"` and
+    `group="support"`.
+    - **My evidence against the `<legend>` route measured the wrong
+      population.** I priced it at "46 of 48 fieldsets are MUI's border notch";
+      the notch is a SIBLING of its input, so `radio.closest('fieldset')` can
+      never return one and that risk is structurally zero. The real reason is
+      stronger: **0 of 120 radios sit in a legend-named fieldset at all**, while
+      the `name` attribute reaches 119.
+    - **My gate was not enough.** Keying every group of ≥2 put **56% of the
+      added characters on two pages declaring exactly ONE group**. The key also
+      requires more than one group in the listing — #37's `near=` rule verbatim
+      — which takes the waste to **0%**.
+    - **A THIRD member renderer was conflating groups.** #7's ≥10-cell ARIA
+      compact block, which #27/#31 never unified onto `_memberTok`, emitted one
+      block whose twelve refs belonged to two mutually exclusive sets. The tree
+      got it right through the shared helper; flat lost it.
+    Cost: tree pooled **+0.14pp attributable**, against an A/A floor that
+    reproduced the same three drifting sites at identical magnitudes. **One site
+    pays and it is the only site that benefits.** Benefit: 2 contested radio
+    rows → 0, nothing else becomes contested, 0 radio rows contested anywhere —
+    which by PRINCIPLES 9 is **measured-harmless, not measured-valuable**, since
+    the radio population is replay-unstable (two runs of identical code saw 27
+    and 10 printed radio rows). The value evidence is the eight fix assertions.
+    **Available and deliberately NOT done, one change at a time:** the tree
+    already prints a bare `fieldset` row, so "there are two groups" is visible
+    and "which one is Support" is not — `_treeLines` reads `aria-label || title`
+    and never `<legend>`.
+
+    **THE WORST REMAINING SILENT WRONG ANSWER IN RECORD/REPLAY WAS NOT IN THE
+    RESOLVER.** A resume binding was substituted into the step without being
+    checked against the page: `bind="ref_4242"` on a page with no such ref
+    **ACTED and reported PASSED**, and `_propose_patch` then built a patch from
+    it that `record_flow(action="patch")` writes to disk. **The only mode in
+    this feature whose consequence survives the run**, and it needs no page
+    change to bite — mmids are additive, so a stale ref names a DIFFERENT
+    control rather than nothing.
+    A binding is an ANSWER, not an instruction, so it is checked against the
+    collector's own pool and a refusal re-offers what IS there, importing the
+    pause's own formatter rather than spelling it twice. It deliberately does
+    NOT require the ref to be among the candidates the pause offered: that list
+    caps at 12, so "not offered" does not mean "not valid". FR17d/FR17e fail
+    pre-fix with the symptom verbatim — `passed / fill_form calls 1 -> 2`, i.e.
+    it dispatched — and FR17b passes in both arms, so this is not "refuse every
+    resume".
+    **The probe's own T1 expired the moment the fix landed**, because its
+    expectation WAS the defect. Rebased onto the fixed behaviour with the
+    pre-fix string kept in the comment: `MEASUREMENT.md`'s probe-lifetime rule
+    firing for the second time in two weeks after #107.
+
+    **THREE CORRECTIONS FROM THE RESEARCH AGENT, and the first is the one to
+    carry.** The **hollow-assertion class is measured EMPTY** — 0 of 105 steps
+    across 24 files in all four arms — so #57 and #68 did their job. **`OPEN.md`
+    item 22 is NOT a break path for record/replay**: a descriptor reads the
+    STRUCTURED entry, which keeps the name the row does not print, so the
+    editable `<tr>` round-trips and item 22's third sighting fails LOUDLY. And
+    the ranked-2 finding is new and real: **a row-action button in a
+    `div[role=row]` grid falls to an unwitnessed ordinal where the identical
+    `<tr>` grid does not**, because `recordAtoms`' record selector carries
+    HTML's half of a list and not ARIA's — 0 of 2 unwitnessed against 2 of 2 on
+    the same data. One declaration from being closed, and NOT shipped, because
+    the same selector is spelled twice more inside `_obsSig` and that half needs
+    its own both-halves measurement.
+
+    **REGRESSION, re-run on master after merging rather than taken from the
+    worktrees.** Baselines were captured BEFORE either change so the comparison
+    is paired rather than remembered. **Mind2Web byte-identical at 177/186
+    recalled and 164/186 exact; findability 0.9820 strict and 1.0000 credited
+    over the same 34 frozen sites; suites 21/21 at 1,663.**
+    **AND CAPTURING THAT BASELINE FOUND AN UNRECORDED GAIN.** #78 records
+    Mind2Web exact-own at **161/186**; it is **164/186**, +3, while the headline
+    is unchanged. `git log --since=2026-11-20` on the benchmark and its ruler
+    returns EMPTY, so `exact` means what it did and the gain is attributable to
+    the name-path work in #114 and #116. **Three targets moved from being
+    credited through a RELATIVE to being credited on the element ITSELF, so the
+    headline UNDERSTATES that work** — which is the honest direction to be wrong
+    in. Which three cannot be named: #78's row-level data was not kept.
+
+    **A MIS-SCOPED COMMIT OF MINE, said rather than left to be inferred.**
+    `background.js` carried both collector changes when I staged it, so the
+    drag-cursor message described a commit containing the radio work too.
+    Amended to describe both, with the reason stated in the message. Third time
+    this session that staging a whole file swept in work the message did not
+    cover; the fix is to stage paths, and I did not.
+
+
 ## Debugging starting points
 
 | Symptom | Where to look |
