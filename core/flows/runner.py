@@ -38,13 +38,43 @@ from urllib.parse import urlsplit
 from typing import Any, Callable, Optional
 
 from . import secrets
-from .descriptor import Unresolved, build, resolve, unwitnessed_ordinal
+from .descriptor import Unresolved, _candidates, build, resolve, unwitnessed_ordinal
 from .model import (NAVIGATIONAL, VAR_RE, Flow, Step, created_tab as _created_tab,
                     resolve_vars, set_ref)
 from .recorder import (no_effect, query_first_attrs, query_first_text,
                        query_total, refused, search_hits)
 
 PASSED, FAILED, NEEDS = "passed", "failed", "needs_decision"
+
+
+
+def _is_targetable(ref: str, entries: list) -> bool:
+    """Is this ref a targetable entry on the page RIGHT NOW?
+
+    The collector's own pool is the declaration; this adds no rule of its own.
+    Cross-frame refs keep their `f<frameId>:<n>` spelling on both sides, so a
+    plain string compare is exact (#94 made the structured mmid carry the same
+    spelling the row prints, for this reason).
+    """
+    want = str(ref).strip()
+    for e in entries or []:
+        if str(e.get("mmid") or "").strip() == want:
+            return True
+    return False
+
+
+def _candidate_hint(entries: list) -> str:
+    """Re-offer what IS on the page, in the same words a pause uses.
+
+    `_candidates` is the pause's own formatter, imported rather than re-spelled
+    (PRINCIPLES 17) -- a second spelling here would drift from the one the agent
+    saw when the run stopped.
+    """
+    try:
+        rows = _candidates(list(entries or []))
+    except Exception:
+        return ""
+    return ("\n  On the page now:\n    " + "\n    ".join(rows)) if rows else ""
 
 
 class Unanswerable(Exception):
@@ -856,6 +886,32 @@ class Run:
                 # re-resolved and failed again -- an escalation that could
                 # never be escalated out of.
                 ref = re.sub(r"^ref_", "", str(binding)).strip()
+                # A BINDING IS AN ANSWER, NOT AN INSTRUCTION, SO IT IS CHECKED
+                # AGAINST THE PAGE. It used to be substituted verbatim: measured
+                # by `tools/audit_flow_trust.py --self-test`, `bind="ref_4242"`
+                # on a page that has no such ref ACTED and reported PASSED, and
+                # so did a binding naming a control the runner had never offered
+                # ("Archive everything"). Worse, `_propose_patch` then built a
+                # patch from it and `record_flow(action="patch")` writes that to
+                # the file — the only mode in this feature whose consequence
+                # SURVIVES the run. And it needs no page change to bite: mmids
+                # are additive, so a stale ref names a DIFFERENT control rather
+                # than nothing.
+                #
+                # The test is the collector's own pool — is this ref a
+                # targetable entry on the page right now — which is a
+                # declaration rather than a judgement. It deliberately does NOT
+                # require the ref to be among the candidates the pause OFFERED:
+                # that list is capped, so "not offered" does not mean "not
+                # valid", and refusing there would make a correct answer
+                # unusable on a crowded page.
+                if not _is_targetable(ref, entries):
+                    raise Unresolved(
+                        f"binding ref_{ref} names no targetable element on the page. "
+                        f"Nothing was done. Re-read the page and bind to a ref from "
+                        f"THIS listing — a ref from an earlier read can name a "
+                        f"different control, because mmids are additive."
+                        + _candidate_hint(entries))
                 self.bound[key] = ref
                 healed = True
                 self._propose_patch(step, path, ref, entries)

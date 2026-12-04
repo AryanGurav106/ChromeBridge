@@ -2596,6 +2596,31 @@ async def record_and_replay():
           [p["path"] for p in r2["patches"]] == ["fields.1"],
           str([(p["path"], p["now"]) for p in r2["patches"]]))
 
+    # ---- FR17d/FR17e: A BINDING IS AN ANSWER, NOT AN INSTRUCTION ---------
+    # It was substituted verbatim. Measured by `tools/audit_flow_trust.py
+    # --self-test`: `bind="ref_4242"` on a page with no such ref ACTED and
+    # reported PASSED, and `_propose_patch` then built a patch from it that
+    # `record_flow(action="patch")` writes to the file -- the only mode in this
+    # feature whose consequence SURVIVES the run. It needs no page change to
+    # bite, because mmids are additive: a stale ref names a DIFFERENT control
+    # rather than nothing.
+    r3 = await start(login, 1, lb.call, lb.entries_fn)
+    n_before = len([1 for t, _ in lb.calls if t == "fill_form"])
+    r4 = await resume(r3["run_id"], "ref_4242")
+    check("FR17d a binding naming no targetable element is REFUSED, and "
+          "nothing is dispatched",
+          r4["status"] == NEEDS
+          and len([1 for t, _ in lb.calls if t == "fill_form"]) == n_before,
+          f'{r4["status"]} / fill_form calls {n_before} -> '
+          f'{len([1 for t, _ in lb.calls if t == "fill_form"])}')
+    check("FR17e ...and it re-offers what IS on the page, so the refusal is "
+          "actionable rather than a dead end",
+          "On the page now" in str(r4.get("reason") or ""),
+          str(r4.get("reason"))[:200])
+    # CONTROL: the check must not become "refuse every resume". FR17b above is
+    # the other half of this pair and passes in both arms -- a binding that
+    # names a real entry still binds, acts and proposes its patch.
+
     # ---- FR20: the re-sorted list, through the REAL runner ----------------
     # FD20c proves `resolve`. #19's rule is that the link between a fix and the
     # caller is where features ship inert, and this one has two: the runner

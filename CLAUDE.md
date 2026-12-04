@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1639 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1663 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1639 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1663 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -11228,7 +11228,7 @@ granted in the side panel is refused with the same message the agent gets.
     button), the guard holds. Reporting the first row as a regression would have
     been a measurement error, not a finding.
 
-    Suites: 1639 checks. New — CD1/CD1b/CD2/CD3 (the four fix assertions, all
+    Suites: 1663 checks. New — CD1/CD1b/CD2/CD3 (the four fix assertions, all
     FAILING on HEAD) and CD4–CD9 as the six controls, CD6 being the one that
     fails on the unguarded arm and CD9 the one that fails without the 2A line.
 117. **FIVE CHANGES LANDED IN THE NAME PATH AND REACHABILITY DID NOT MOVE —

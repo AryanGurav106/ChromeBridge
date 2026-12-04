@@ -29,3 +29,8 @@ flows/boxsy-*.flow.json
 project-archive-*.csv
 lab-reports-*.pdf
 lab-reports-*.csv
+
+# Claude Code local state: settings.local.json can hold machine-specific
+# permissions, and worktrees/ holds whole checkouts that sub-agents work in.
+# Neither belongs in the repo.
+.claude/
