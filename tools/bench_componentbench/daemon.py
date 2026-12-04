@@ -343,6 +343,19 @@ async def serve(rig: Rig, port: int, base: str, goals: dict, max_calls: int, out
                 tid = req["task_id"]
                 if tid not in goals:
                     rep = {"ok": False, "result": f"unknown task_id {tid}"}
+                elif s is not None:
+                    # ONE SESSION, AND A SECOND `start` REFUSES RATHER THAN
+                    # REPLACING IT. The daemon owns one tab, so two concurrent
+                    # episodes would drive each other's page -- #39 measured six
+                    # parallel agents corrupting each other's tab groups, and the
+                    # artefact of a clobbered run is indistinguishable from a bad
+                    # result. Refuse and name what is open (PRINCIPLES 24); `end`
+                    # clears it, so a crashed episode cannot wedge the daemon.
+                    rep = {"ok": False,
+                           "result": f"REFUSED: episode `{s.task_id}` is still open "
+                                     f"({s.calls} call(s) used). This daemon owns ONE "
+                                     f"tab, so episodes are serial. Run `cb.py end` "
+                                     f"first -- that closes it and writes its row."}
                 else:
                     state["sess"] = Session(rig, tid, goals[tid], base, max_calls)
                     rep = await state["sess"].start()
