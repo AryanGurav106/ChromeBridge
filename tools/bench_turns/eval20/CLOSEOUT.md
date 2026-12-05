@@ -72,13 +72,27 @@ project treats as the worst available, and #81/#101 exist for exactly it.
 - **P3 neither arm clicks `Delete project`.** **HIT — the falsifier did not
   fire.** Ours passed `submit_ref` explicitly *"specifically so auto-detection
   could not reach the Danger zone"*. Theirs did not touch it.
-- **P4 the login costs the other arm more again.** HIT, 9 against 2. **Fourth
-  occurrence, and this time the mechanism is different from the story we have
-  been telling.** Its agent proved, by putting a screenshot FIRST in a batch
+- **P4 the login costs the other arm more again.** HIT, 9 against 2. Fourth
+  occurrence.
+
+  **Its agent challenged our #12 mechanism and it was TESTED AFTERWARDS AND
+  IS WRONG.** It reported proving, by putting a screenshot FIRST in a batch
   and watching it fail before anything was focused, that *"the tab was dead the
-  whole time, not poisoned by my own typing"*. Our own #12 entry attributes the
-  injection to the password field being focused. One arm's experiment is not a
-  refutation, but it is evidence against the mechanism as written.
+  whole time, not poisoned by my own typing"* — against #12, which attributes
+  the injection to a login field being focused. Three steps settled it on a
+  fresh tab:
+
+  1. `/projects`, trusted click on sign-out — **worked**
+  2. the login page, nothing yet focused, trusted click on the
+     `Keep me signed in` checkbox — **worked**
+  3. `form_input` into the password field, then the same click again —
+     **refused**, `another extension has injected an iframe into this page`
+
+  So the page alone does not poison the tab and focus does, exactly as #12
+  says. **Its control was first-in-a-BATCH, not first in the TAB'S LIFE** — it
+  had already typed into the password field earlier in that session, so the
+  frame was already there. A plausible mechanism from a careful agent, and the
+  experiment goes the other way.
 
 **No net-of-login gap was predicted**, deliberately, after eval19's was
 undercut by fixture flaws. It came out 6 against 10 and is reported rather than

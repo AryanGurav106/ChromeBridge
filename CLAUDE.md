@@ -12795,12 +12795,19 @@ granted in the side panel is refused with the same message the agent gets.
     explicitly *"specifically so auto-detection could not reach the Danger
     zone"*.
 
-    **P4 HIT AND UNDERMINED ITS OWN STORY.** Fourth login blow-out, 9 against
-    2 — but its agent proved, by putting a screenshot FIRST in a batch and
-    watching it fail before anything was focused, that *"the tab was dead the
-    whole time, not poisoned by my own typing."* **#12 attributes the injection
-    to the password field being focused**, and one arm's experiment is not a
-    refutation but it is evidence against the mechanism as written.
+    **P4 HIT, AND ITS CHALLENGE TO #12 WAS TESTED AND IS WRONG.** Fourth login
+    blow-out, 9 against 2 — and its agent reported proving, by putting a
+    screenshot FIRST in a batch, that *"the tab was dead the whole time, not
+    poisoned by my own typing,"* against #12's claim that focusing a login
+    field is the trigger. **Three steps on a fresh tab settled it:**
+    `/projects` trusted click WORKED; the login page with nothing focused,
+    trusted click on the `Keep me signed in` checkbox WORKED; then
+    `form_input` into the password field and the same click again was
+    **REFUSED** with the cross-extension error. The page alone does not poison
+    the tab and focus does, exactly as #12 says. **Its control was
+    first-in-a-BATCH, not first in the TAB'S LIFE** — it had already typed into
+    the password field earlier in that session. A careful agent's plausible
+    mechanism, and the experiment goes the other way.
 
     **A MESSAGE OF OURS WAS WRONG AND IS FIXED.** On a plain page form,
     `fill_form` said *"the modal may close on its own. WAIT a few seconds"* —
