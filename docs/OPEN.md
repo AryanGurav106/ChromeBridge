@@ -1610,10 +1610,28 @@ Saturation does not). A bare number with no range is uninterpretable — a
 fraction, a percent, anything — and the agent derived its meaning from `rgba()`
 by hand. Say the page declared no bounds rather than print a lone number.
 
-**Also found and NOT yet dispositioned**, each with one sighting:
-`find`'s one-line rows carry no name PROVENANCE where `read_page`'s do, so an
-`aria-label` name is indistinguishable from a `data-testid` one (cost 2
-defensive calls); a control that only exists while hovered has a zero-width box,
+**Also found and NOT yet dispositioned**, each with one sighting — **except
+the first, which was RETRACTED 2026-12-05 by running it rather than reading
+it.** The report said `find`'s one-line rows carry no name PROVENANCE where
+`read_page`'s do. On current code they carry all of it, because `find` reuses
+the collector's own rendered `line` (the one-formatter path C30/C30b pins), and
+its two substitutions strip only the `ref_N | ` prefix and a trailing `box(…)`.
+Verified through the exact code path:
+
+```
+in : ref_4 | input name="query" (post-key)
+out: input name="query" (post-key)
+in : ref_9 | button "icon" (name read off an icon-library class name, not an accessible name)
+out: button "icon" (name read off an icon-library class name, not an accessible name)
+in : ref_7 | a "Home" (current — from data-*) | box(1,2,3,4)
+out: a "Home" (current — from data-*)
+```
+
+So the sighting predates that path, or was taken on a build where `line` was
+absent and the fallback formatter ran. **I was one edit from shipping a
+duplicate fix for a defect that does not exist**, which is #16's rule applied
+to a backlog item: a claim assembled by READING gets re-derived by RUNNING.
+The two that remain: a control that only exists while hovered has a zero-width box,
 so "act on that ref" cannot reach it; and a second false `NO EFFECT` class the
 #120 ARIA widening does not cover — a rating label whose state lives on a
 `visuallyHidden` radio SIBLING, where nothing textual moves either.
