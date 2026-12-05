@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1674 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1678 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1674 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1678 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12299,6 +12299,106 @@ granted in the side panel is refused with the same message the agent gets.
 
     Suites: 1674 checks. New — FV10 (app data the flow READ is not a parameter;
     FAILS pre-fix) and FV10b (the `<=` boundary control, passing in both arms).
+
+125. **A DOCS SIDEBAR PRINTED 23 LINKS AS ONE DESTINATION, AND THE CAUSE WAS A
+    CHOSEN NUMBER.** Two agents reported it independently on the same page while
+    doing other work: at `detail="brief"` every sort header and every pager link
+    printed the identical href. Reading `_briefUrl` explains the half they saw —
+    it keeps the FIRST query parameter and cuts the rest, so
+    `?q=&sort=amount&dir=desc&page=1` prints as `/invoices?q=&…`, **keeping the
+    empty parameter and hiding the three that carry the identity.** Measuring it
+    found a bigger half they did not.
+
+    `tools/audit_brief_href_collisions.py`, 40 frozen sites, selftest shown
+    firing. A *collision* is a group of links whose printed hrefs are identical
+    while their real destinations differ:
+
+    | | |
+    |---|---|
+    | links with an href | 4,523 |
+    | distinct links swallowed by a collision | **194 (4.29%)**, on 17 of 40 sites |
+    | …because a long query was cut | 75 |
+    | …**because the #FRAGMENT was dropped** | **119 (61%)** |
+
+    **The dominant cause is not the one that was reported.** `_briefUrl` drops a
+    hash over 16 characters, and on a documentation page that is the entire
+    identity of every link in the sidebar: flatpickr collapses 23 links to one
+    printed destination, ng_material 18, mui_autocomplete and headlessui 14
+    each. It also silently deletes the flow recorder's href ALTERNATE (#61) from
+    those steps, because that rung is recorded only where the href is unique at
+    record time — **measured against the real `_alt_of` rather than asserted:
+    three sidebar links record 0 of 3 alternates before and 3 of 3 after, while
+    two links to genuinely the same destination still record 0, which is the
+    control.**
+
+    **THE RULE IS THE PAGE'S OWN LINKS, NOT A GUESS ABOUT WHAT A FRAGMENT
+    MEANS.** Within the set that printed the SAME href, does the dropped
+    fragment take more than one value? If it does it is the discriminator and it
+    goes back; if it does not it was correctly dropped. That is #37's `near=`
+    rule — a hint that distinguishes nothing is dropped — pointed the other way,
+    and it introduces no threshold of its own while removing one.
+
+    **BOTH HALVES, both arms from the SAME page load (#19), 39 sites:**
+
+    | | |
+    |---|---|
+    | distinct printed hrefs | 3,619 → **3,721 (+102)** |
+    | listing cost | **median +0.000%**, mean +0.592%, worst +6.09% |
+    | sites that gain anything | 14 of 39 |
+    | sites that pay more than 0.5% | **7** |
+
+    **25 of 39 sites pay exactly nothing**, and the worst case (flatpickr,
+    +6.09%) is the page where it recovers 21 indistinguishable links. Same shape
+    as #31's constraints and #67's svg titles: free where nothing is declared,
+    costs most where it is worth most.
+
+    **I ALMOST REPORTED THE WORST CASES AS THE COST.** The first A/B ran the
+    seven sites I had picked OFF THE COLLISION LIST and read +1.66% to +6.09%
+    with three at zero. Those are the worst cases by construction, and quoting
+    them would have been the sampling error this log keeps catching (#25). The
+    corpus median is 0.000%.
+
+    **THE QUERY HALF IS MEASURED AND DELIBERATELY NOT DONE.** The other 75 links
+    collide because a long query was cut, and there the discriminator is often a
+    single 60-character parameter — gh_issues' 45 assignee filters are one `q=`
+    each — so keeping it is a genuine length trade rather than a free fact. The
+    candidate rule separates only 6 of 25 groups for that reason. Recorded with
+    its number rather than guessed at.
+
+    **THE FIXTURE TRAP, HIT TWICE IN ONE HOUR AND CAUGHT BOTH TIMES BY A
+    SELFTEST.** `set_content` leaves a page on `about:blank`, where
+    `new URL('/x#y', 'about:blank')` **throws** — so `_briefUrl`'s catch returns
+    the raw string, nothing is ever shortened, and a fixture written that way
+    tests a shortener that did not run. My probe's selftest failed on exactly
+    that and so did my first draft of D14. Both are served over http now and
+    both say why in a comment, because the next person will reach for
+    `set_content` too.
+
+    **Ablation:** D14 fails against the pre-change collector with the live
+    symptom verbatim — `['/docs', '/docs', '/docs']` — while D14b (a lone long
+    fragment is still dropped, because it distinguishes nothing), D14c (links to
+    different paths are untouched) and D14d (the scratch field never reaches a
+    caller) pass in BOTH arms.
+
+    **Regression, because this touches the collector:** Mind2Web **unchanged at
+    177/186 recalled and 164/186 exact**; findability **0.9824 strict / 1.0000
+    with descendant credit** against a 0.9820/1.0000 baseline; suites 21/21.
+    And the identity guarantee, which is the one a collector change must not
+    move — `audit_generality_live.py --wave 0`, selftest shown firing first:
+    **270 usable live sites of 445 attempted, 36,176 controls piercing open and
+    closed shadow roots and same-origin frames, 77,835 entries, and 0 / 0 / 0
+    identities lost on all three definitions**, with 0 sites carrying a drop
+    reason outside the permitted set. 175 sites are UNMEASURED and each is
+    named — bot walls, consent walls, navigation timeouts — never counted as
+    passes, and no user-agent spoofing or bot-check evasion was used to reach
+    them.
+
+    **A live pass is owed and is not done.** The running service worker predates
+    this edit (`sw_info` says so), and reloading it needs `chrome://extensions`,
+    which is a closed scheme no tool here can reach.
+
+    Suites: 1678 checks. New — D14 (the fix, FAILING pre-change) plus D14b/D14c/
+    D14d, all three passing in both arms.
 
 ## Debugging starting points
 

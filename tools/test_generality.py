@@ -612,6 +612,53 @@ async def main():
               all(e["mmid"] != host for e in scomp),
               f"host={host} in {len(scomp)} scoped entries")
 
+        # ---- D14: A DROPPED FRAGMENT THAT IS THE ONLY DISCRIMINATOR ------------
+        #
+        # `_briefUrl` drops a hash over 16 characters -- a CHOSEN NUMBER -- and
+        # on a documentation page that is the entire identity of every link in
+        # the sidebar. Measured on 40 frozen sites: 194 links print a
+        # destination another link also prints while the real ones differ, and
+        # 119 of those (61%) are same-page-different-#hash. flatpickr collapsed
+        # 23 links to one printed destination, ng_material 18.
+        #
+        # ITS OWN PAGE, SERVED OVER http. `set_content` leaves the document on
+        # about:blank, where `new URL('/x#y', 'about:blank')` THROWS -- so
+        # `_briefUrl`'s catch returns the raw string, nothing is shortened, and
+        # a fixture written that way tests a shortener that never ran. That is
+        # not hypothetical: it is how the probe for this was vacuous on its
+        # first run.
+        fg = await browser.new_page(viewport={"width": 1280, "height": 2200})
+        await fg.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await fg.route("**/*", lambda r: asyncio.ensure_future(r.fulfill(
+            status=200, content_type="text/html", body=(
+                "<!doctype html><meta charset=utf-8><body>"
+                "<a href='/docs#custom-parsing-and-formatting'>Custom parsing</a>"
+                "<a href='/docs#twenty-four-hour-time-picker'>24 hour time</a>"
+                "<a href='/docs#disabling-specific-dates'>Disabling dates</a>"
+                # CONTROLS, both of which must be UNAFFECTED:
+                # a lone long hash has nothing to be confused with, and two
+                # links to genuinely different paths never collided.
+                "<a href='/solo#a-very-long-fragment-name-here'>Solo</a>"
+                "<a href='/about'>About</a><a href='/contact'>Contact</a>"
+                "</body>"))))
+        await fg.goto("http://fixture.test/docs")
+        await fg.wait_for_timeout(120)
+        fents = await fg.evaluate("(function(){ " + COLLECT + "; return _collectInteractivePage(true, null, 'brief'); })()")
+        fh = [e.get("href") for e in fents if e.get("href")]
+        docs = [h for h in fh if h.startswith("/docs")]
+        check("D14 three links differing only by #fragment get three distinct "
+              "printed destinations",
+              len(docs) == 3 and len(set(docs)) == 3, f"{docs}")
+        check("D14b CONTROL a lone long fragment is still dropped — it "
+              "distinguishes nothing, so it is not paid for",
+              "/solo" in fh, f"{[h for h in fh if 'solo' in h]}")
+        check("D14c CONTROL links to different paths are untouched",
+              "/about" in fh and "/contact" in fh, f"{sorted(fh)}")
+        check("D14d the scratch field never reaches a caller",
+              all("_frag" not in e for e in fents),
+              f"{[k for e in fents for k in e if k.startswith('_')][:6]}")
+        await fg.close()
+
         # ---- L: defects found by the live escalation study ----------------------
         raw2 = await page.evaluate("(function(){ " + COLLECT + "; return _collectInteractivePage(true); })()")
         e = find(raw2, mmid=dm["gp-submit"])

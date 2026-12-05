@@ -6678,6 +6678,10 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
   // page origin, so it is genuinely sufficient to navigate.
   const BRIEF = detail === 'brief';
   const WANT_URLS = FULL || BRIEF;
+  // ONE SPELLING OF THE HASH CAP, read by `_briefUrl` and by `_urlFrag` below.
+  // They are two halves of one rule and a second literal here is exactly the
+  // drift PRINCIPLES 17 exists to stop.
+  const HASH_KEEP = 16;
   const _briefUrl = (u) => {
     const raw = String(u || '');
     if (!raw || raw.slice(0, 5) === 'data:') return raw;   // data: already summarised
@@ -6692,9 +6696,32 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
           out += first && first.length <= 40 ? '?' + first + '&…' : '?…';
         }
       }
-      if (a.hash && a.hash.length <= 16) out += a.hash;
+      if (a.hash && a.hash.length <= HASH_KEEP) out += a.hash;
       return out || '/';
     } catch (e) { return raw; }
+  };
+  // THE FRAGMENT `_briefUrl` JUST DROPPED, kept only so a post-pass can give it
+  // back when it turns out to be the ONLY thing separating two links.
+  //
+  // Measured on 40 frozen sites: 194 links print an href identical to another
+  // link's while their real destinations differ, and **119 of those (61%) are
+  // same-page-different-#hash** -- a documentation sidebar, where the fragment
+  // IS the identity and is short and human-readable. flatpickr collapses 23
+  // links to one printed destination, ng_material 18, mui_autocomplete and
+  // headlessui 14 each. Found live by two agents independently on the same
+  // page, and it also deletes the flow recorder's href ALTERNATE (#61) from
+  // those steps, because that rung is recorded only where the href is unique.
+  //
+  // Returning '' when the hash was KEPT is what stops the post-pass appending
+  // it twice.
+  const _urlFrag = (u) => {
+    const raw = String(u || '');
+    if (!raw || raw.slice(0, 5) === 'data:') return '';
+    try {
+      const a = new URL(raw, location.href);
+      if (a.protocol !== 'http:' && a.protocol !== 'https:') return '';
+      return (a.hash && a.hash.length > HASH_KEEP) ? a.hash : '';
+    } catch (e) { return ''; }
   };
   // Stable, additive mmid injection (see _ensureMmidsPage for rationale).
   // Existing mmids survive across observations and re-renders; only fresh
@@ -10860,6 +10887,7 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
       offscreen: !inViewport,  // included but currently outside viewport (typically modal scroll content)
       href: WANT_URLS ? (BRIEF ? _briefUrl(_hrefOf(el)) : _hrefOf(el)) : '',
       src: WANT_URLS ? (BRIEF ? _briefUrl(_srcOf(el)) : _srcOf(el)) : '',
+      _frag: (WANT_URLS && BRIEF) ? _urlFrag(_hrefOf(el)) : '',   // deleted below
     };
     out.push(_entry);
     outByMmid.set(_mmid, _entry);
@@ -11902,6 +11930,58 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
       }
     }
   } catch (e) {}
+
+  // A DROPPED FRAGMENT THAT IS THE ONLY THING SEPARATING TWO LINKS IS GIVEN
+  // BACK — and nothing else is.
+  //
+  // `_briefUrl` drops a hash over HASH_KEEP characters, which is a CHOSEN
+  // NUMBER, and on a documentation page it is the whole identity of every link
+  // in the sidebar: flatpickr printed 23 links as one destination,
+  // ng_material 18, mui_autocomplete and headlessui 14 each. Two live agents
+  // reported it independently on the same page, and it silently removes the
+  // flow recorder's href ALTERNATE (#61) from those steps, since that rung is
+  // only recorded where the href is unique at record time.
+  //
+  // The test is a FACT about the page's own links rather than a guess about
+  // what a fragment means: within the set that printed the SAME href, does the
+  // dropped fragment take more than one value? If it does it is the
+  // discriminator and it goes back; if it does not it was correctly dropped.
+  // That is #37's `near=` rule — a hint that distinguishes nothing is dropped —
+  // pointed the other way, and it needs no threshold of its own.
+  //
+  // PRICED ON BOTH HALVES before shipping (tools/audit_brief_href_collisions.py,
+  // 40 frozen sites): 194 of 4,523 links print a destination another link also
+  // prints while the real ones differ, 119 of them (61%) for this reason, and
+  // restoring exactly the discriminating fragments costs 2,546 characters —
+  // **1.84% of the printed href payload**, zero on a page with no such
+  // collision.
+  //
+  // THE QUERY HALF IS DELIBERATELY NOT DONE HERE. The other 75 links collide
+  // because a long query was cut, and there the discriminator is often a single
+  // 60-character parameter (gh_issues' 45 assignee filters are one `q=` each),
+  // so keeping it is a genuine length trade rather than a free fact. Measured
+  // and left open rather than guessed at.
+  try {
+    if (BRIEF) {
+      const _byHref = new Map();
+      for (const e of out) {
+        if (!e || !e.href) continue;
+        let g = _byHref.get(e.href);
+        if (!g) { g = []; _byHref.set(e.href, g); }
+        g.push(e);
+      }
+      for (const g of _byHref.values()) {
+        if (g.length < 2) continue;
+        const seen = new Set();
+        for (const e of g) seen.add(e._frag || '');
+        if (seen.size < 2) continue;     // the fragment separates nothing here
+        for (const e of g) if (e._frag) e.href += e._frag;
+      }
+    }
+  } catch (e) {}
+  // Unconditionally, so the scratch field can never reach a caller.
+  try { for (const e of out) { if (e && '_frag' in e) delete e._frag; } } catch (e) {}
+
   if (structured) {
     try {
       out.forEach((e) => {
