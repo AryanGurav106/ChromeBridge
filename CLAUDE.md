@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1683 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1686 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1683 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1686 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12523,6 +12523,45 @@ granted in the side panel is refused with the same message the agent gets.
     flagged) pass in BOTH arms. 15/15 recorded flows still replay.
 
     Suites: 1683 checks. New — FD27 plus its two controls.
+
+
+128. **THE REPLAY HARNESS WAS UNFAITHFUL TO EVERY FLOW IT RAN, AND THE SYMPTOM
+    I HAD RECORDED WAS THE SMALLER HALF.** #124's recording agent reported a
+    standing false lead: the recording happens in the user's real Chrome and
+    `run_flows.py` replays headless, so **every** resolution failure carried
+    #57's viewport clause. I wrote that down as noise and moved on.
+
+    It is noise, and the cause is worse than the noise. The harness launched
+    every replay at a fixed **1280x900** while the flows on disk record
+    1512x868, 1094x868, 1512x949 and others. **#57 added that field precisely
+    because a flow recorded at one width and replayed at another can meet a
+    responsive layout where the control genuinely does not exist** — and the
+    harness was doing exactly that, to every flow, on every run. The clause was
+    not wrong. It was correctly reporting that we were replaying the wrong page.
+
+    So the fix is to stop being unfaithful rather than to quieten the message:
+    each flow now replays at the viewport it was recorded at. Set on EVERY page
+    in the context rather than guessing which one the fresh tab is — tabs from
+    earlier flows are still open, setting theirs is harmless, and it needs no
+    assumption about ordering. A flow recorded before #57 has no viewport and
+    keeps the launch default, which is the old behaviour rather than a new
+    guess.
+
+    **Measured by ablation in both directions.** With the call removed, a forced
+    resolution failure reads `…name='New project' The window is also a different
+    WIDTH than when this was recorded: 1280px now against 1512px then.` With it
+    in, the same failure reads just `no element on the page matches this step's
+    target: tag='button' name='New project'`. 15/15 flows replay either way, so
+    this removed a false lead and a flake source without costing a pass.
+
+    **The helper is at MODULE level so a check can reach it at all** — #30 found
+    `_content_rows` untestable for its whole life purely for being nested inside
+    the tool that used it, and this was nested the same way when I first wrote
+    it. FH1 fails with the helper neutered; FH1b (a pre-#57 flow is left alone)
+    and FH1c (a half-recorded viewport is not half-applied, which would
+    otherwise resize to height 0 and still satisfy FH1) pass in BOTH arms.
+
+    Suites: 1686 checks. New — FH1 plus its two controls.
 
 ## Debugging starting points
 

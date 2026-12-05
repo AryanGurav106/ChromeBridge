@@ -1218,6 +1218,66 @@ async def record_and_replay():
           asked and set(asked) == {"beta-svc"},
           f"search_page called with {asked}")
 
+    # ---- FH1: A REPLAY RUNS AT THE WIDTH IT WAS RECORDED AT. --------------
+    #
+    # `run_flows.py` launched every replay at a fixed 1280x900 while the flows
+    # on disk record 1512x868, 1094x868 and others -- a recording happens in
+    # the user's real Chrome, the replay is headless. Two things followed.
+    #
+    # The visible one: #57's viewport clause is offered as a CAUSE whenever a
+    # step fails to resolve, and in that harness it was ALWAYS present, so it
+    # was wrong far more often than right. Measured by ablation: the failure
+    # read `...name='New project' The window is also a different WIDTH than
+    # when this was recorded: 1280px now against 1512px then.`
+    #
+    # The one that matters more: #57 added the field because a flow recorded at
+    # one width and replayed at another can meet a responsive layout where the
+    # control genuinely does not exist. The harness was doing that to every
+    # flow, every run. So the fix is to stop being unfaithful, not to quieten
+    # the message.
+    #
+    # The helper is at MODULE level so this check can reach it at all -- #30
+    # found `_content_rows` untestable for its whole life purely for being
+    # nested inside the tool that used it.
+    import importlib.util as _rfilu
+    _rfspec = _rfilu.spec_from_file_location(
+        "_runflows", str(ROOT / "tools" / "run_flows.py"))
+    _rf = _rfilu.module_from_spec(_rfspec)
+    _rfspec.loader.exec_module(_rf)
+
+    class _FakePage:
+        def __init__(self): self.sizes = []
+        async def set_viewport_size(self, v): self.sizes.append(dict(v))
+
+    class _FakeCtx:
+        def __init__(self, n): self.pages = [_FakePage() for _ in range(n)]
+
+    class _VpFlow:
+        def __init__(self, vp): self.viewport = vp
+
+    _c1 = _FakeCtx(2)
+    _got1 = await _rf._match_recorded_viewport(_c1, _VpFlow({"width": 1512, "height": 868}))
+    check("FH1 a flow with a recorded viewport replays at THAT viewport",
+          _got1 == (1512, 868)
+          and all(p.sizes == [{"width": 1512, "height": 868}] for p in _c1.pages),
+          f"returned {_got1}, pages={[p.sizes for p in _c1.pages]}")
+
+    # CONTROL ONE: a flow recorded before #57 has no viewport, and the harness
+    # must keep its launch default rather than invent a size.
+    _c2 = _FakeCtx(2)
+    _got2 = await _rf._match_recorded_viewport(_c2, _VpFlow(None))
+    check("FH1b CONTROL a flow with NO recorded viewport is left alone",
+          _got2 is None and all(p.sizes == [] for p in _c2.pages),
+          f"returned {_got2}, pages={[p.sizes for p in _c2.pages]}")
+
+    # CONTROL TWO: a half-recorded viewport is not half-applied. Without this,
+    # "set whatever is there" would pass FH1 and silently resize to height 0.
+    _c3 = _FakeCtx(1)
+    _got3 = await _rf._match_recorded_viewport(_c3, _VpFlow({"width": 1512}))
+    check("FH1c CONTROL a viewport missing a dimension is not half-applied",
+          _got3 is None and _c3.pages[0].sizes == [],
+          f"returned {_got3}, pages={[p.sizes for p in _c3.pages]}")
+
     # ---- FD27: A CONTROL WAS PRESSED THAT THE STEP ASSERTS NOTHING ABOUT ---
     #
     # `fill_form(submit=True)` with no `submit_ref` lets the submit AUTO-DETECT,

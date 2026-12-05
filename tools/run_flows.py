@@ -138,6 +138,44 @@ def _fixture_secret_names(flows) -> list:
     return sorted(set(out))
 
 
+async def _match_recorded_viewport(ctx, flow):
+    """Replay a flow at the width it was RECORDED at.
+
+    The harness launched every replay at a fixed 1280x900 while the
+    flows on disk record 1512x868, 1094x868, 1512x949 and others,
+    because a recording happens in the user's real Chrome and this
+    runs headless. Two things followed.
+
+    The visible one: #57's viewport clause is offered as a CAUSE
+    whenever a step fails to resolve, and in this harness it was
+    ALWAYS present -- so it was wrong far more often than right,
+    which is #15's always-on warning wearing a cause's clothes.
+
+    The one that matters more: #57 added that field because a flow
+    recorded at one width and replayed at another can hit a
+    responsive layout where the control genuinely does not exist.
+    The harness was doing exactly that to every flow, every run.
+
+    So the fix is not to quieten the message, it is to stop being
+    unfaithful. Set it on EVERY page in the context rather than
+    guessing which one the new tab is: tabs from earlier flows are
+    still open, setting theirs is harmless, and this needs no
+    assumption about ordering. A flow recorded before #57 has no
+    viewport and keeps the launch default, which is the old
+    behaviour rather than a new guess.
+    """
+    vp = getattr(flow, "viewport", None) or {}
+    w, h = vp.get("width"), vp.get("height")
+    if not (w and h):
+        return None
+    for _pg in list(ctx.pages):
+        try:
+            await _pg.set_viewport_size({"width": int(w), "height": int(h)})
+        except Exception:
+            pass
+    return (int(w), int(h))
+
+
 def _pg_reset(chaos: str = "") -> str:
     """Seed state, then flags. ORDER IS THE POINT: /api/reset clears chaos.
 
@@ -469,6 +507,8 @@ async def main() -> int:
                                         "reason": _err, "log": [], "patches": [],
                                         "candidates": [], "seconds": 0.0})
                         break
+                # BEFORE the clock starts: this is harness setup, not replay.
+                await _match_recorded_viewport(ctx, flow)
                 t0 = time.time()
                 try:
                     res = await flow_start(flow, tab_id, ms._flow_call,
