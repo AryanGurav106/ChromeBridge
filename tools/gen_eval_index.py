@@ -51,37 +51,63 @@ def evals() -> list[Path]:
     return sorted(ds, key=lambda p: int(p.name[4:]))
 
 
-def row(p: Path, log: str) -> tuple[str, str, str]:
-    """-> (outcome, where, headline)"""
+def row(p: Path, log: str) -> tuple[str, str]:
+    """-> (what the DIRECTORY contains, headline)
+
+    FACTS, NOT A VERDICT. Three attempts at a verdict column each produced a
+    false claim about a real artefact, and a generated file that defames its
+    own corpus is worse than no file:
+
+      1. searching CLAUDE.md alone called eval15 unaccounted; its result is in
+         COMPONENTBENCH-ARM-2026-11.md, which cites its prereg by path
+      2. the same test called eval10 unaccounted while its prereg opens
+         "STATUS 2026-11-19 — UNRUN" -- the directory documenting itself
+      3. keying on "is this name mentioned" is CIRCULAR: the route added to
+         docs/README.md, and then the CLAUDE.md entry describing this index,
+         both NAME eval5 and eval8 while saying they are unaccounted, so both
+         reclassified them as written-up on the strength of being called
+         unwritten. That one went out in a push with C51 red.
+
+    And classifying by local run data is wrong too -- eval15 ran, with its rows
+    under temp/componentbench/. There is no rule here that is both automatic
+    and correct, so this reports what is ON DISK and leaves the judgement to
+    the reader, which is #33's rule applied to a file I generate.
+    """
+    bits = []
+    head = ""
     for name in ("CLOSEOUT.md", "VERDICT.md", "BLOCKED.md"):
         f = p / name
         if f.exists():
-            first = ""
-            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
-                if line.strip():
-                    first = line.strip().lstrip("#").strip()
-                    break
-            return ("in-dir", name, first or "(empty)")
-    # A PREREG THAT STATES ITS OWN STATUS IS NOT AN UNACCOUNTED EVAL, and the
-    # first version of this file said it was: eval10's prereg opens with
-    # "STATUS 2026-11-19 — UNRUN, and eval13 has since answered its question",
-    # which is the directory documenting itself honestly. Reporting that as
-    # NONE FOUND makes the artefact look worse than it is, and a generated file
-    # that defames its own corpus is worse than no file. Narrowed the finding
-    # from three evals to two.
+            bits.append(name.replace(".md", "").lower())
+            if not head:
+                for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if line.strip():
+                        head = line.strip().lstrip("#").strip()
+                        break
     pre = p / "PREREG.md"
     if pre.exists():
+        bits.append("prereg")
         for line in pre.read_text(encoding="utf-8", errors="replace").splitlines()[:12]:
             if "STATUS" in line and line.lstrip().startswith(">"):
-                return ("stated in prereg", "PREREG.md",
-                        line.lstrip("> ").strip()[:150])
-    # No recorded outcome here. Is it written up anywhere else?
-    named = p.name in log
-    return (("written up elsewhere" if named else "**NONE FOUND**"),
-            "—",
-            ("prereg only; the result is in CLAUDE.md, not this directory"
-             if named else
-             "prereg only, and no write-up anywhere names it"))
+                bits.append("**status line**")
+                if not head:
+                    head = line.lstrip("> ").strip()
+                break
+    rows = 0
+    for f in list(p.glob("*.tsv")) + list(p.glob("*.jsonl")):
+        try:
+            n = sum(1 for ln in f.read_text(encoding="utf-8",
+                                            errors="replace").splitlines()
+                    if ln.strip())
+        except Exception:
+            n = 0
+        rows = max(rows, (n - 1) if f.suffix == ".tsv" else n)
+    if rows:
+        bits.append("%d run row(s)" % rows)
+    if p.name in log:
+        bits.append("named in a write-up")
+    return (", ".join(bits) or "(empty)",
+            head or "— no closeout in this directory; see the column at left")
 
 
 def render() -> str:
@@ -95,27 +121,30 @@ def render() -> str:
          "Each headline is the eval's own closeout first line, so an eval and its",
          "index entry cannot say different things.",
          "",
-         "**Read the `outcome` column first.** An eval with a pre-registration and no",
-         "recorded result is the shape that lets one which went badly disappear.",
-         "`written up elsewhere` means the directory carries no closeout but CLAUDE.md or",
-         "a paper under docs/research/ names it; **NONE FOUND** means neither.",
+         "**The middle column is what the directory CONTAINS**, not a verdict about",
+         "it. An eval with a pre-registration and no recorded result is the shape that",
+         "lets one which went badly disappear, and that is worth seeing — but three",
+         "attempts to decide it automatically each produced a false claim about a real",
+         "artefact, so this reports the artefacts and leaves the call to you.",
          "",
-         "| eval | outcome | headline |", "|---|---|---|"]
+         "| eval | the directory contains | headline |", "|---|---|---|"]
     n_none = 0
     for p in evals():
-        outcome, _where, head = row(p, log)
-        if "NONE" in outcome:
+        contains, head = row(p, log)
+        if "closeout" not in contains and "verdict" not in contains:
             n_none += 1
-        L.append("| `%s` | %s | %s |" % (p.name, outcome, head.replace("|", "\\|")[:150]))
+        L.append("| `%s` | %s | %s |" % (p.name, contains,
+                                          head.replace("|", "\\|")[:130]))
     L += ["",
           "---",
           "",
-          "%d evals; %d with a closeout in their own directory, %d written up only "
-          "elsewhere, %d with no recorded outcome anywhere."
-          % (len(evals()),
-             sum(1 for p in evals() if row(p, log)[0] == "in-dir"),
-             sum(1 for p in evals() if row(p, log)[0] == "written up elsewhere"),
-             n_none),
+          "%d evals; **%d carry a closeout or verdict in their own directory**, "
+          "%d do not. For those %d, what the row shows is literally what is on "
+          "disk — a prereg, a status line, run rows, or nothing — and whether a "
+          "write-up names the eval. Judging from that is the reader's job; three "
+          "attempts to automate the judgement each produced a false claim about a "
+          "real artefact, and the generator's docstring records all three."
+          % (len(evals()), len(evals()) - n_none, n_none, n_none),
           ""]
     return "\n".join(L)
 

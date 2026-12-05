@@ -12872,44 +12872,50 @@ granted in the side panel is refused with the same message the agent gets.
     session.** Those are different claims and the first should not be made.
 
 
-134. **SEVENTEEN EVALS, AND THE LITERATURE ROUTED THREE — plus two that ran
-    nowhere.** #126 generated an index for 67 probes because a subagent could
-    not find the one that already existed. Evals had the same gap and it is
-    worse: **every comparative claim this project makes comes from one**, and
-    `bench_turns/` exists at all because #48 records six earlier head-to-heads
-    living in /tmp and dying — *"a result nobody can re-derive is an anecdote
-    with a p-value."* Suites have C28, papers C47, probes C49. Evals had
-    nothing, and 3 of 17 were routed.
+134. **SEVENTEEN EVALS, THE LITERATURE ROUTED THREE, AND THREE ATTEMPTS TO
+    AUTOMATE A VERDICT EACH PRODUCED A FALSE CLAIM.** #126 generated an index
+    for 67 probes because a subagent could not find the one that already
+    existed. Evals had the same gap and it matters more: **every comparative
+    claim this project makes comes from one**, and `bench_turns/` exists at all
+    because #48 records six earlier head-to-heads living in /tmp and dying —
+    *"a result nobody can re-derive is an anecdote with a p-value."* Suites
+    have C28, papers C47, probes C49. Evals had nothing, and 3 of 17 were
+    routed.
 
-    `tools/bench_turns/INDEX.md`, generated, C51 failing when it drifts, each
-    headline the eval's own closeout first line.
+    `tools/bench_turns/INDEX.md`, generated, pinned by C51. **11 of 17 carry a
+    closeout or verdict in their own directory; 6 do not**, which is the shape
+    that lets an eval which went badly disappear quietly.
 
-    **THE OUTCOME COLUMN IS THE POINT AND IT FOUND SOMETHING: 12 carry a
-    closeout, 2 are written up elsewhere, 1 states UNRUN in its own prereg, and
-    2 — eval5 and eval8 — have no recorded outcome ANYWHERE.** Prepared, with
-    tasks and a referee key, and as far as any artefact in this repo shows,
-    never run. That is exactly the shape that lets an eval which went badly
-    disappear quietly, and it is now one column instead of seventeen
-    directories to open.
+    **THE INTERESTING PART IS THAT I COULD NOT AUTOMATE THE JUDGEMENT, AND
+    EACH FAILURE SHIPPED A FALSE CLAIM ABOUT A REAL ARTEFACT.**
 
-    **THE GENERATOR DEFAMED ITS OWN CORPUS TWICE BEFORE IT WAS RIGHT, and both
-    were caught by reading what it produced.** First it searched CLAUDE.md
-    alone and reported **eval15** as unaccounted — its result is in
-    `COMPONENTBENCH-ARM-2026-11.md`, which cites its prereg by path. Then it
-    reported **eval10** the same way, while that prereg opens with
-    *"STATUS 2026-11-19 — UNRUN, and eval13 has since answered its question"* —
-    the directory documenting itself honestly. The finding narrowed 4 → 3 → 2.
-    **A generated file making a false claim about an artefact is worse than no
-    file**, and both versions would have read as findings.
+    1. Searching CLAUDE.md alone called **eval15** unaccounted. Its result is
+       in `COMPONENTBENCH-ARM-2026-11.md`, which cites its prereg by path.
+    2. The same test called **eval10** unaccounted while that prereg opens
+       *"STATUS 2026-11-19 — UNRUN, and eval13 has since answered its
+       question"* — the directory documenting itself honestly.
+    3. Keying on "is this name mentioned in a write-up" is **CIRCULAR**, and it
+       bit twice in ten minutes: the route I added to `docs/README.md` NAMES
+       eval5 and eval8 while saying they are unaccounted, and then the CLAUDE.md
+       entry describing this very index did the same — so both reclassified
+       them as written-up on the strength of being called unwritten.
+    4. Classifying by local run data is wrong too: **eval15 ran**, with its rows
+       under `temp/componentbench/`.
 
-    **AND C51 CAUGHT A SELF-REFERENCE WITHIN A MINUTE OF BEING WRITTEN.** The
-    route I added to `docs/README.md` NAMES eval5 and eval8 while saying they
-    are unaccounted for — so the generator, which searches write-ups by name,
-    reclassified them as *written up elsewhere* on the strength of being called
-    unwritten. `docs/README.md` is a ROUTER, not a write-up, and is excluded.
+    **So the column reports what is ON DISK — a closeout, a prereg, a status
+    line, run rows, whether a write-up names it — and leaves the call to the
+    reader.** That is #33's rule (state the fact, never assert a cause you have
+    not checked) applied to a file I generate rather than to a message.
 
-    Suites: 1690 checks. New — C51 (shown firing on a planted outcome flip) and
-    C51b (the control that a table of names with no outcomes would otherwise
+    **AND I PUSHED WITH C51 RED.** Attempt 3 went out because my command
+    chained `git add`/`commit`/`push` after a check whose exit status the chain
+    never consulted — `tail -1` succeeds whatever the suite did. The check was
+    doing its job and I shipped past it. Fixed in the following commit, and the
+    lesson is that a verification step only verifies if something reads its
+    result.
+
+    Suites: 1690 checks. New — C51 (shown firing on a planted change) and C51b
+    (the control that a table of names with no artefact column would otherwise
     satisfy).
 
 ## Debugging starting points

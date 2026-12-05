@@ -6,31 +6,32 @@ fails when this file and the filesystem disagree.**
 Each headline is the eval's own closeout first line, so an eval and its
 index entry cannot say different things.
 
-**Read the `outcome` column first.** An eval with a pre-registration and no
-recorded result is the shape that lets one which went badly disappear.
-`written up elsewhere` means the directory carries no closeout but CLAUDE.md or
-a paper under docs/research/ names it; **NONE FOUND** means neither.
+**The middle column is what the directory CONTAINS**, not a verdict about
+it. An eval with a pre-registration and no recorded result is the shape that
+lets one which went badly disappear, and that is worth seeing — but three
+attempts to decide it automatically each produced a false claim about a real
+artefact, so this reports the artefacts and leaves the call to you.
 
-| eval | outcome | headline |
+| eval | the directory contains | headline |
 |---|---|---|
-| `eval3` | written up elsewhere | prereg only; the result is in CLAUDE.md, not this directory |
-| `eval4` | in-dir | Eval 4 closeout checklist |
-| `eval5` | **NONE FOUND** | prereg only, and no write-up anywhere names it |
-| `eval6` | in-dir | EVAL 6 — CLOSEOUT |
-| `eval7` | in-dir | EVAL 7 — CLOSEOUT |
-| `eval8` | **NONE FOUND** | prereg only, and no write-up anywhere names it |
-| `eval9` | in-dir | Eval 9 — closeout |
-| `eval10` | stated in prereg | **STATUS 2026-11-19 — UNRUN, and `eval13` has since answered its question on |
-| `eval12` | in-dir | THE TURNS EVAL — result |
-| `eval13` | in-dir | Eval 13 — result: INCOMPLETE. One arm measured, one arm null. |
-| `eval14` | in-dir | Eval 14 — BLOCKED, and the cause is not what the arm reported |
-| `eval15` | written up elsewhere | prereg only; the result is in CLAUDE.md, not this directory |
-| `eval16` | in-dir | Eval 16 — the first Claude-in-Chrome arm that RAN, and the block was stale |
-| `eval17` | in-dir | eval17 — closeout |
-| `eval18` | in-dir | eval18 — closeout |
-| `eval19` | in-dir | eval19 — closeout |
-| `eval20` | in-dir | eval20 — closeout |
+| `eval3` | prereg, 38 run row(s), named in a write-up | — no closeout in this directory; see the column at left |
+| `eval4` | closeout, prereg, 40 run row(s), named in a write-up | Eval 4 closeout checklist |
+| `eval5` | prereg, named in a write-up | — no closeout in this directory; see the column at left |
+| `eval6` | closeout, prereg, named in a write-up | EVAL 6 — CLOSEOUT |
+| `eval7` | closeout, prereg, 15 run row(s) | EVAL 7 — CLOSEOUT |
+| `eval8` | prereg, named in a write-up | — no closeout in this directory; see the column at left |
+| `eval9` | closeout, prereg, 16 run row(s), named in a write-up | Eval 9 — closeout |
+| `eval10` | prereg, **status line**, named in a write-up | **STATUS 2026-11-19 — UNRUN, and `eval13` has since answered its question on |
+| `eval12` | verdict, prereg, 18 run row(s), named in a write-up | THE TURNS EVAL — result |
+| `eval13` | verdict, prereg, 3 run row(s), named in a write-up | Eval 13 — result: INCOMPLETE. One arm measured, one arm null. |
+| `eval14` | blocked, prereg, named in a write-up | Eval 14 — BLOCKED, and the cause is not what the arm reported |
+| `eval15` | prereg, named in a write-up | — no closeout in this directory; see the column at left |
+| `eval16` | closeout, named in a write-up | Eval 16 — the first Claude-in-Chrome arm that RAN, and the block was stale |
+| `eval17` | closeout, prereg, named in a write-up | eval17 — closeout |
+| `eval18` | closeout, prereg, named in a write-up | eval18 — closeout |
+| `eval19` | closeout, prereg, named in a write-up | eval19 — closeout |
+| `eval20` | closeout, prereg, named in a write-up | eval20 — closeout |
 
 ---
 
-17 evals; 12 with a closeout in their own directory, 2 written up only elsewhere, 2 with no recorded outcome anywhere.
+17 evals; **11 carry a closeout or verdict in their own directory**, 6 do not. For those 6, what the row shows is literally what is on disk — a prereg, a status line, run rows, or nothing — and whether a write-up names the eval. Judging from that is the reader's job; three attempts to automate the judgement each produced a false claim about a real artefact, and the generator's docstring records all three.

@@ -959,14 +959,21 @@ def main() -> int:
         _evt = open(os.path.join(ROOT, "tools", "bench_turns", "INDEX.md"),
                     encoding="utf-8").read()
         _rows = [l for l in _evt.splitlines() if l.startswith("| `eval")]
-        _kinds = {k for k in ("in-dir", "written up elsewhere",
-                              "stated in prereg", "NONE FOUND")
+        # The column reports ARTEFACTS now, not a verdict -- three attempts at
+        # a verdict each produced a false claim about a real eval, and the
+        # generator's docstring records all three. So the control is that the
+        # artefact facts are there and that they genuinely differ between
+        # rows: a table where every eval looked identical would satisfy
+        # "matches the generator" while saying nothing.
+        _kinds = {k for k in ("closeout", "verdict", "blocked", "prereg",
+                              "status line", "run row")
                   if any(k in l for l in _rows)}
-        check("C51b CONTROL the index carries an outcome per eval and the "
-              "column genuinely varies",
-              len(_rows) >= 10 and len(_kinds) >= 2,
-              "%d eval rows, outcome kinds present: %s"
-              % (len(_rows), sorted(_kinds)))
+        _distinct = len({l.split("|")[2].strip() for l in _rows if l.count("|") > 2})
+        check("C51b CONTROL the index carries artefact facts per eval and they "
+              "genuinely differ between rows",
+              len(_rows) >= 10 and len(_kinds) >= 3 and _distinct >= 3,
+              "%d eval rows, %d distinct artefact sets, kinds present: %s"
+              % (len(_rows), _distinct, sorted(_kinds)))
     except Exception as _e:
         check("C51b CONTROL the index carries an outcome per eval and the "
               "column genuinely varies", False, str(_e))
