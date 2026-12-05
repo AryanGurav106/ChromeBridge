@@ -930,6 +930,47 @@ def main() -> int:
               _pt and not _pl,
               "planted: talks=%s consults=%s" % (_pt, _pl))
 
+    # ---- C51: THE EVAL INDEX IS GENERATED TOO. ----------------------------
+    #
+    # Seventeen eval directories, and docs/README.md routed THREE. These are
+    # the most load-bearing artefacts here -- every comparative claim comes
+    # from one, and `bench_turns/` exists because #48 records six earlier
+    # head-to-heads living in /tmp and dying: "a result nobody can re-derive is
+    # an anecdote with a p-value". Suites have C28, papers C47, probes C49.
+    _evspec = _gpilu.spec_from_file_location(
+        "_geneval", os.path.join(ROOT, "tools", "gen_eval_index.py"))
+    _evmod = _gpilu.module_from_spec(_evspec)
+    _ev_ok, _ev_why = True, ""
+    try:
+        _evspec.loader.exec_module(_evmod)
+        _evx = os.path.join(ROOT, "tools", "bench_turns", "INDEX.md")
+        _have = (open(_evx, encoding="utf-8").read() if os.path.exists(_evx) else "")
+        if _have != _evmod.render():
+            _ev_ok = False
+            _ev_why = "stale — run `python tools/gen_eval_index.py --write`"
+    except Exception as _e:
+        _ev_ok, _ev_why = False, "generator raised: %s" % _e
+    check("C51 tools/bench_turns/INDEX.md is what the generator produces",
+          _ev_ok, _ev_why or "in sync")
+
+    # CONTROL: the index must actually SAY something about outcomes, or
+    # "matches the generator" would be satisfied by a table of names.
+    try:
+        _evt = open(os.path.join(ROOT, "tools", "bench_turns", "INDEX.md"),
+                    encoding="utf-8").read()
+        _rows = [l for l in _evt.splitlines() if l.startswith("| `eval")]
+        _kinds = {k for k in ("in-dir", "written up elsewhere",
+                              "stated in prereg", "NONE FOUND")
+                  if any(k in l for l in _rows)}
+        check("C51b CONTROL the index carries an outcome per eval and the "
+              "column genuinely varies",
+              len(_rows) >= 10 and len(_kinds) >= 2,
+              "%d eval rows, outcome kinds present: %s"
+              % (len(_rows), sorted(_kinds)))
+    except Exception as _e:
+        check("C51b CONTROL the index carries an outcome per eval and the "
+              "column genuinely varies", False, str(_e))
+
     check("C47 docs/README.md routes to every paper in docs/research/",
           not _unrouted,
           f"UNROUTED: {', '.join(_unrouted)}" if _unrouted

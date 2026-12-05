@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1688 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1690 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1688 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1690 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12870,6 +12870,47 @@ granted in the side panel is refused with the same message the agent gets.
     **As a significance test these four are underpowered BY CONSTRUCTION. As a
     defect-finding instrument they were the most productive thing in the
     session.** Those are different claims and the first should not be made.
+
+
+134. **SEVENTEEN EVALS, AND THE LITERATURE ROUTED THREE — plus two that ran
+    nowhere.** #126 generated an index for 67 probes because a subagent could
+    not find the one that already existed. Evals had the same gap and it is
+    worse: **every comparative claim this project makes comes from one**, and
+    `bench_turns/` exists at all because #48 records six earlier head-to-heads
+    living in /tmp and dying — *"a result nobody can re-derive is an anecdote
+    with a p-value."* Suites have C28, papers C47, probes C49. Evals had
+    nothing, and 3 of 17 were routed.
+
+    `tools/bench_turns/INDEX.md`, generated, C51 failing when it drifts, each
+    headline the eval's own closeout first line.
+
+    **THE OUTCOME COLUMN IS THE POINT AND IT FOUND SOMETHING: 12 carry a
+    closeout, 2 are written up elsewhere, 1 states UNRUN in its own prereg, and
+    2 — eval5 and eval8 — have no recorded outcome ANYWHERE.** Prepared, with
+    tasks and a referee key, and as far as any artefact in this repo shows,
+    never run. That is exactly the shape that lets an eval which went badly
+    disappear quietly, and it is now one column instead of seventeen
+    directories to open.
+
+    **THE GENERATOR DEFAMED ITS OWN CORPUS TWICE BEFORE IT WAS RIGHT, and both
+    were caught by reading what it produced.** First it searched CLAUDE.md
+    alone and reported **eval15** as unaccounted — its result is in
+    `COMPONENTBENCH-ARM-2026-11.md`, which cites its prereg by path. Then it
+    reported **eval10** the same way, while that prereg opens with
+    *"STATUS 2026-11-19 — UNRUN, and eval13 has since answered its question"* —
+    the directory documenting itself honestly. The finding narrowed 4 → 3 → 2.
+    **A generated file making a false claim about an artefact is worse than no
+    file**, and both versions would have read as findings.
+
+    **AND C51 CAUGHT A SELF-REFERENCE WITHIN A MINUTE OF BEING WRITTEN.** The
+    route I added to `docs/README.md` NAMES eval5 and eval8 while saying they
+    are unaccounted for — so the generator, which searches write-ups by name,
+    reclassified them as *written up elsewhere* on the strength of being called
+    unwritten. `docs/README.md` is a ROUTER, not a write-up, and is excluded.
+
+    Suites: 1690 checks. New — C51 (shown firing on a planted outcome flip) and
+    C51b (the control that a table of names with no outcomes would otherwise
+    satisfy).
 
 ## Debugging starting points
 
