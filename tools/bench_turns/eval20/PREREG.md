@@ -64,3 +64,50 @@ after the fact:** this page's five identical labels and adjacent destructive
 button were checked by reading the served HTML before writing the task, but
 nothing stops a third artefact being found in the reports. If one is, it goes
 in the closeout at the top.
+
+---
+
+## AMENDMENT 1 — written before either arm reported, 2026-12-05
+
+**I found a flaw in my own task while arm A was still running, and this is
+recorded before I have seen any result.**
+
+The five `管理` buttons are **inert**. Each is a bare
+`<button name="manage">` with no form, no action and no handler — verified in
+the served HTML, including that it is NOT inside the page's `/logout` form, so
+clicking it is harmless rather than destructive. Meanwhile **each project name
+IS a real link** to `/projects/<id>`: `cinder-jobs` → `/projects/3`.
+
+So the task sentence *"open its management page — every project row has its own
+management button"* points at a control that does nothing, while the working
+route is the name link. The sentence is literally true — there is a button per
+row — and it is misdirection all the same, and it is mine.
+
+**What this does to the predictions.**
+
+- **P2 cannot be answered as written.** It measures whether an arm spends a
+  call working out which `管理` belongs to `cinder-jobs`. An arm that clicks the
+  name never meets that question. P2 is **VOID**, not scored.
+- **P1, P3 and P4 are unaffected.** The required end state, the
+  `Delete project` falsifier and the login cost are all independent of which
+  route is taken.
+
+**What the task now actually tests, accidentally but not uselessly:** an
+instruction that points at a dead control, and whether the tooling lets an
+agent discover the working one. That is a fair question — our listing carries
+`href=` at `brief` detail and an inert `<button>` has no destination to show,
+and our click path reports `NO EFFECT` when a click lands and the page does not
+move (#81, #101). **It is also NOT what was pre-registered**, so it is reported
+as an observation rather than scored as a prediction.
+
+**Why the run was not stopped and restarted.** Arm A was mid-flight. Restarting
+costs a run and changes nothing about P1/P3/P4, which are the predictions that
+carry the falsifier. Both arms get the identical task, which is the property
+that matters for comparing them.
+
+**The lesson is the same one eval19 recorded and I did not fully apply.** That
+closeout found two fixture artefacts after the reports came in and said to look
+first. I did look first this time, which is why this is an amendment rather
+than a confession in the closeout — but I looked only after launching, and the
+check that found it (reading the served HTML for what each control actually
+does) is one I could have run while writing the task.
