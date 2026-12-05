@@ -4,9 +4,9 @@ The brief was to post REGULARLY so people get the idea, "not just numbers".
 One draft is not a cadence, so this is the pipeline: each post below is already
 backed by an artefact in this repo, so writing it is an hour, not a project.
 
-**Twenty are drafted now (001, 002, 003, 004, 006, 009, 010, 013, 014, 015, 016,
-017, 018, 019, 020, 021, 022, 023, 024, 025).** At one a week that is nearly five
-months of cadence already sitting in the repo, which was the point of building a
+**Twenty-one are drafted now (001, 002, 003, 004, 006, 009, 010, 013, 014, 015,
+016, 017, 018, 019, 020, 021, 022, 023, 024, 025, 026).** At one a week that is
+five months of cadence already sitting in the repo, which was the point of building a
 queue rather than writing one post well.
 
 **On the five added 2026-12-05:** three of them (021, 022, 025) have a negative
@@ -57,6 +57,7 @@ thing being shown, which is why 001 leaves the head-to-head out entirely.
 | 023 | Seven calls against twenty-one, and the gap wasn't ours | `tools/bench_turns/eval17/` — prereg, sealed truth, closeout | **DRAFTED**, needs sending |
 | 024 | A documentation sidebar printed 23 links as the same destination | CLAUDE.md #125, `tools/audit_brief_href_collisions.py` | **DRAFTED**, needs sending |
 | 025 | We have 67 measurement probes. Our own docs pointed at five. | CLAUDE.md #126, `tools/PROBES.md`, C49 | **DRAFTED**, needs sending |
+| 026 | We ran the comparison again. Net of one obstacle, it's a dead tie. | `tools/bench_turns/eval18/` — prereg committed before either arm ran | **DRAFTED**, needs sending |
 
 ## What each post must NOT do
 
