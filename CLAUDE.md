@@ -12817,6 +12817,53 @@ granted in the side panel is refused with the same message the agent gets.
 
     Suites: 1688 checks. New — C50 and C50b.
 
+
+133. **FOUR SINGLE-TASK EVALS, AGGREGATED — AND NEITHER COLUMN COULD HAVE
+    CLEARED.** Each of #130–#132 and eval17 ends with some form of *"n = 1;
+    single-task evals are not a series."* That is a disclaimer, and a
+    disclaimer is weaker than a number. `tools/bench_turns/EVAL17-20-AGGREGATE.md`
+    is the number. **No new data** — every figure comes from the four
+    closeouts.
+
+    | eval | shape | total | net of the login |
+    |---|---|---|---|
+    | 17 | navigation | 7 v 21 | ~6 v 8 |
+    | 18 | forms | 12 v 16 | **10 v 10** |
+    | 19 | table structure | 9 v 19 | 7 v 10 |
+    | 20 | non-Latin | 8 v 19 | 6 v 10 |
+    | | **totals** | **36 v 75** | **29 v 38** |
+
+    **On TOTAL calls: 4 of 4, p = 0.125 — and the best p reachable at n=4 IS
+    0.125**, so a perfect sweep could not clear. That column is also the most
+    contaminated: the login obstacle is 7 calls against 37 across the four, one
+    Chrome rule on one browser profile met four times rather than four
+    independent findings.
+
+    **On NET calls: 3 decided pairs, 3 to us, p = 0.25**, and the best
+    reachable at n=3 is 0.25. eval18's tie drops out, and **eval17 — the
+    weakest row, because its CB login cost was estimated rather than reported —
+    is one of the three.**
+
+    **So neither clears and neither could have, which was knowable before any
+    of them ran.** Six decided pairs all one way is the minimum that reaches
+    p < 0.05 (0.031). We have three. The precedent for what that costs is in
+    this repo: eval3 ran **19 tasks** and cleared at 0.0023; eval9 ran 9 and
+    failed at 1.0.
+
+    **WHAT THEY ARE GOOD FOR IS NOT THE P-VALUE, and that is the entry.** Four
+    shapes produced: eval17 naming its own confound in the first paragraph;
+    eval18 refuting the flattering reading of eval17 by coming out exactly
+    level; eval19 finding two flaws in its own fixture that make its result a
+    lower bound; eval20 having a voided prediction measured anyway. Plus four
+    product defects of ours, each fixed with an ablated check — a flow
+    asserting nothing about the control it pressed, a harness replaying at the
+    wrong width, a record notion spelled two ways, and a message naming a modal
+    that was not there.
+
+    **As a significance test these four are underpowered BY CONSTRUCTION. As a
+    defect-finding instrument they were the most productive thing in the
+    session.** Those are different claims and the first should not be made.
+
 ## Debugging starting points
 
 | Symptom | Where to look |
