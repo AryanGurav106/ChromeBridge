@@ -119,3 +119,72 @@ given.
 - The fixture is an app we wrote. A public-site comparison still needs a grant
   for ChromeBridge, which is the user's to give — Wikipedia was refused by the
   gate during this run, which is the consent model working.
+
+---
+
+# Part 2 — the PUBLIC-SITE run, once the grant arrived
+
+The user granted `en.wikipedia.org` mid-session, which removes the last block.
+**No shared-session confound here**: the task needs no login, so nothing one arm
+did could help the other.
+
+**Task.** On *List of largest companies by revenue* — a 66-row sortable table —
+identify the company at rank 5, open its own article, and report its
+headquarters. Two pages, a large table, and a drill-down.
+
+**Ground truth:** rank 5 is Saudi Aramco; headquarters Dhahran, Saudi Arabia.
+Both arms reached it.
+
+## The table read is where they separate
+
+**ChromeBridge, one call:**
+
+```
+query_elements("table.wikitable tbody tr", max_results=7)
+-> 66 element(s) match, showing the first 7:
+   (65 of them RENDERED; 1 match the selector but are not visible)
+   <tr> "5 Saudi Aramco Oil and gas 446 92.8 76,660 Saudi Arabia Yes [8][2]"
+```
+
+~250 tokens, the TRUE total reported separately from what was shown, and a
+caveat that one matching row does not render — which a count assertion built on
+the total alone could not tell apart.
+
+**Claude-in-Chrome, one call:** `get_page_text` returned the whole article —
+all 50 rows, the by-country breakdown, all 53 references and the see-also list.
+Roughly **6,000 tokens for one fact**. That is not a defect in their tool; it is
+the only shape available, because **their surface has no `query_elements` and no
+`search_page`**. For "what is in row 5 of this table" the options are a
+whole-page text dump, a whole-page accessibility tree, a lexical `find`, or
+`javascript_tool`. CLAUDE.md #32 built those two tools for exactly this gap, and
+#14 records three agents being forced into `javascript_tool` before they existed.
+
+## And the fact extraction separates again
+
+**ChromeBridge:** `search_page("Headquarters")` returned, as its first match:
+
+```
+<th "Headquarters"@0> Headquarters | Dhahran, Saudi Arabia[1]
+```
+
+Label and value in one call, with ` | ` marking the boundary the page itself
+declared between the cells, so they cannot be read as one string.
+
+**Claude-in-Chrome:** `find("Headquarters")` returned
+`ref_642: generic "Headquarters" (text)` — the LABEL element, not the value.
+The obvious next move, a scoped read of that ref, returns
+`generic "Headquarters" [ref_642]` and nothing else. The value is in a sibling
+the ref does not reach.
+
+## Scoring, stated narrowly
+
+**ChromeBridge: 3 calls, task complete.** The other arm reached the label in 3
+and had not got the value. I stopped there rather than spend more of the user's
+budget making the gap wider, so **its final count is "3 and not yet answered",
+not a number to quote against ours.**
+
+n=1, one site, one task. This is a capability demonstration, not a benchmark —
+the same framing as Part 1. What it does show, on a real public page with no
+confound: the two tools #32 added are the difference between 250 tokens and
+6,000 for the same table fact, and the declared-boundary marking in
+`search_page` is the difference between getting a value and getting its label.
