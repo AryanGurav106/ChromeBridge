@@ -1251,6 +1251,56 @@ async def main():
               bool(_plain) and not (_plain.get("constraints") or ""),
               f"constraints={_plain.get('constraints')!r}")
 
+        # ---- SRT1-SRT6: aria-sort, and a range with no declared scale --------
+        # Two live agents on ComponentBench paid for these on the same control.
+        # For a "sort lowest to highest" goal the CURRENT direction is the
+        # load-bearing fact -- an already-ascending column flips on one click and
+        # a descending one gives neither -- and both agents clicked on knowing
+        # antd's cycle rather than on anything the page had told them. And
+        # `role=slider valuenow=0.85217` with no declared bounds is
+        # uninterpretable: one agent derived the scale from an rgba() by hand.
+        srp = await browser.new_page(viewport={"width": 900, "height": 700})
+        await srp.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await srp.goto("about:blank")
+        await srp.set_content(
+            "<!doctype html><meta charset=utf-8><body style='margin:0'>"
+            "<table><thead><tr>"
+            "<th id=a aria-sort=ascending onclick='void 0' style='width:90px;height:20px'>Amount</th>"
+            "<th id=b aria-sort=none onclick='void 0' style='width:90px;height:20px'>Date</th>"
+            "<th id=c onclick='void 0' style='width:90px;height:20px'>Notes</th>"
+            "</tr></thead><tbody><tr><td>1</td><td>2</td><td>3</td></tr></tbody></table>"
+            "<div id=s1 role=slider aria-valuenow=0.85 tabindex=0"
+            " style='width:120px;height:18px'></div>"
+            "<div id=s2 role=slider aria-valuenow=20 aria-valuemin=0 aria-valuemax=100"
+            " tabindex=0 style='width:120px;height:18px'></div></body>")
+        await srp.wait_for_timeout(150)
+        sr = str(await srp.evaluate(
+            "(function(){ " + COLLECT + "; return _collectInteractivePage(false); })()"))
+        _row = lambda t: next((l.strip() for l in sr.splitlines()
+                               if "ref_" in l and f'"{t}"' in l), "")
+        check("SRT1 a sorted column header says WHICH WAY",
+              "(sort=ascending)" in _row("Amount"), _row("Amount")[:90])
+        check("SRT2 ...and `none` is printed too, because ARIA uses it for "
+              "'sortable, not currently sorted' — a different fact from the "
+              "attribute being absent",
+              "(sort=none)" in _row("Date"), _row("Date")[:90])
+        # CONTROL. Sortability is NOT inferred: antd declares it with a class,
+        # which is the guess #27/#28 removed from every deciding path.
+        check("SRT3 CONTROL: a header declaring no aria-sort gets no flag",
+              bool(_row("Notes")) and "sort=" not in _row("Notes"), _row("Notes")[:90])
+        _s1 = next((l.strip() for l in sr.splitlines() if "valuenow=0.85" in l), "")
+        _s2 = next((l.strip() for l in sr.splitlines() if "valuenow=20" in l), "")
+        check("SRT4 a valuenow with no declared bounds says so",
+              "no min/max" in _s1, _s1[:110])
+        check("SRT5 CONTROL: a slider that DOES declare its bounds gets no such "
+              "note — an unconditional one would be the noise #15 priced",
+              bool(_s2) and "no min/max" not in _s2, _s2[:110])
+        check("SRT6 both notations earn a legend line, and only when they appear",
+              "(sort=ascending|descending|none|other)" in sr
+              and "the page declares no min/max)" in sr,
+              f"legend lines={[l.strip()[:50] for l in sr.splitlines() if l.strip().startswith('- (sort') or 'no min/max' in l][:2]}")
+        await srp.close()
+
         _st = next((e for e in craw if (e.get("name") or "") == "State"), {})
         check("W23 a <select> publishes every option it declares, with a true count",
               "count=3" in (_st.get("options") or "")

@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1663 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1669 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1663 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1669 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -11228,7 +11228,7 @@ granted in the side panel is refused with the same message the agent gets.
     button), the guard holds. Reporting the first row as a regression would have
     been a measurement error, not a finding.
 
-    Suites: 1663 checks. New — CD1/CD1b/CD2/CD3 (the four fix assertions, all
+    Suites: 1669 checks. New — CD1/CD1b/CD2/CD3 (the four fix assertions, all
     FAILING on HEAD) and CD4–CD9 as the six controls, CD6 being the one that
     fails on the unguarded arm and CD9 the one that fails without the 2A line.
 117. **FIVE CHANGES LANDED IN THE NAME PATH AND REACHABILITY DID NOT MOVE —
@@ -11962,6 +11962,60 @@ granted in the side panel is refused with the same message the agent gets.
     Amended to describe both, with the reason stated in the message. Third time
     this session that staging a whole file swept in work the message did not
     cover; the fix is to stage paths, and I did not.
+
+
+122. **THE LAST TWO DECLARATIONS FROM ITEM 23, AND A COST THAT MEASURED AS
+    ALARMING AND WAS ZERO.** #121 shipped two of the four; these are the rest,
+    done by hand once no agent was in `background.js`.
+
+    **`aria-sort` — which way a column is sorted RIGHT NOW.** The one ARIA state
+    of a common widget we never printed, while `(current)`, `(expanded)`,
+    `(collapsed)` and `(checked)` are all printed AND in the legend. Two live
+    agents paid for it on the same control: for a "sort lowest to highest" goal
+    the current direction is the load-bearing fact, because an already-ascending
+    column FLIPS on one click and a descending one gives neither. Both clicked
+    on knowing antd's cycle starts ascending rather than on anything the page had
+    told them.
+    The value is printed verbatim with no interpretation, and **`none` is
+    printed too**, because ARIA uses it for "sortable, not currently sorted",
+    which is a different and equally useful fact from the attribute being absent.
+    **Sortability is NOT inferred** — antd declares that with a class, which is
+    the guess #27/#28 removed from every deciding path.
+
+    **A range with no declared scale says so.** `role=slider valuenow=0.85217`
+    could be a fraction, a percentage or anything; a live agent derived the
+    meaning from an `rgba()` by hand because mantine's Saturation slider declares
+    no `aria-valuemin`/`max`. The row now says the page declared none rather than
+    printing a lone number.
+
+    Four touch points each, following the shape #121's `group=` established: the
+    entry field, `_fmtLine`, the fold member token (**FOLDING MUST NOT DELETE
+    STATE** — #40 and #41 each shipped that bug once), and a legend line gated on
+    the notation appearing (#13, #37).
+
+    **THE COST MEASURED AS −1.75% MEAN AND −71.5% WORST, AND IT IS ZERO.** Three
+    sites moved: ryanair −71.5%, grafana −30.5%, vuetify −1.0%. The prevalence
+    probe in the same run says why that cannot be the change: **0 rendered
+    `[aria-sort]` and 0 unbounded `aria-valuenow` across 59 sites**, so a flag
+    that fires on nothing cannot move a listing. Proved rather than argued, with
+    an A/A arm where BOTH sides are the shipped collector: it reproduces **the
+    same three sites, and vuetify and ryanair byte-identically** (−0.976% and
+    −71.521% in both). In-page drift between two `evaluate` calls, which is the
+    same floor #121's radio agent measured and the reason #19's interleaving
+    exists. **Attributable cost: 0.**
+    The corollary is the honest one and it is #25's: zero prevalence means the
+    corpus demonstrates **no-regression and NOTHING about value**. The value
+    evidence is the two live ComponentBench sightings and SRT1/SRT2/SRT4.
+
+    Regression: Mind2Web byte-identical again at **177/186 recalled, 164/186
+    exact**; suites 21/21 at **1,669**.
+
+    **SRT1–SRT6, ablated by removing the two render lines and the two legend
+    lines while LEAVING the entry fields**, so the arms differ only in whether
+    the fact is printed: SRT1, SRT2, SRT4 and SRT6 fail, and SRT3 (a header
+    declaring no `aria-sort` gets no flag) and SRT5 (a slider that DOES declare
+    its bounds gets no note) pass in both arms. Without those two, "flag
+    everything" would satisfy the other four and the notation would mean nothing.
 
 
 ## Debugging starting points

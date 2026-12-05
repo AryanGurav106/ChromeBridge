@@ -1521,7 +1521,22 @@ are one fix.
    repeated structure is the opposite of the advice an agent needs. A wording
    change, not a collector change, and cheaper than either candidate above.
 
-### 23. Four declarations the listing does not print, found by 12 live episodes `MEASURE FIRST`
+### 23. Four declarations the listing does not print — ALL FOUR NOW SHIP `CLOSED`
+
+> **CLOSED 2026-12-05.** `group=` and the drag-cursor family in #121, `(sort=…)`
+> and the no-declared-bounds note in #122. Every one reads a declaration, none
+> introduced a threshold or a wordlist, and each carries both halves plus an
+> ablation in which its controls pass in both arms. Attributable cost: radio
+> groups +0.14pp pooled on one site, the cursor family +0.130% entries over 94
+> sites, and the other two exactly ZERO — proved with an A/A arm after the first
+> measurement read −71.5% worst. The identity guarantee held at a larger scale
+> than the last recorded run: 270 usable live sites, 77,739 entries, 0 lost on
+> all three definitions.
+>
+> **The residue below is kept as written**, because the three items at the end
+> were never closed and one of them was sharpened rather than fixed.
+
+### 23. Four declarations the listing does not print, found by 12 live episodes — the original entry, kept
 
 Each is a fact the DOCUMENT states and we do not surface, found by an agent
 paying for its absence. Prevalence is measured where it could be; none is

@@ -6456,6 +6456,7 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
              // again. Rendered with the leading space, like constraints/options
              // above, so there is one member-token convention and not two.
              + (me.group ? ` group=${JSON.stringify(me.group)}` : '')
+             + (me.sort ? ` (sort=${me.sort})` : '')
              + (me.active ? `(${me.active})` : '')
              + (me.collapsed ? '(collapsed)' : '')
              + (me.hasPopup ? '(opens menu)' : '')
@@ -10520,6 +10521,39 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
       // `_radioGroup` at the top of this function for why the name attribute is
       // the declaration that reaches real pages and <legend> is not.
       group: _radioGroup(el),
+      // WHICH WAY THIS COLUMN IS SORTED, as the page declares it. ARIA defines
+      // `aria-sort` for exactly this and it was the one state of a common widget
+      // we never printed, while `(current)`, `(expanded)`, `(collapsed)` and
+      // `(checked)` are all printed AND in the legend. Two live agents paid for
+      // it on the same control: for a "sort lowest to highest" goal the CURRENT
+      // direction is the load-bearing fact, because if the column is already
+      // ascending one click flips it and if it is descending one click gives
+      // neither. Both clicked on knowing antd's cycle starts ascending rather
+      // than on anything the page had told them.
+      //
+      // The VALUE is printed verbatim, with no interpretation: `none` is ARIA's
+      // way of saying "sortable, not currently sorted", which is a different and
+      // equally useful fact from the attribute being absent. SORTABILITY is NOT
+      // inferred — antd declares that with a class, which is the guess #27/#28
+      // removed from every path that decides something.
+      sort: (() => {
+        try {
+          const v = (el.getAttribute('aria-sort') || '').trim().toLowerCase();
+          return (v === 'ascending' || v === 'descending'
+                  || v === 'other' || v === 'none') ? v : '';
+        } catch (e) { return ''; }
+      })(),
+      // A RANGE WITHOUT ITS BOUNDS IS UNINTERPRETABLE. `role=slider
+      // valuenow=0.85217` could be a fraction, a percentage or anything; a live
+      // agent had to derive the meaning from an rgba() by hand because mantine's
+      // Saturation slider declares no `aria-valuemin`/`max`. Say the page
+      // declared none rather than print a lone number.
+      noBounds: (() => {
+        try {
+          if (!el.hasAttribute('aria-valuenow')) return false;
+          return !el.hasAttribute('aria-valuemin') && !el.hasAttribute('aria-valuemax');
+        } catch (e) { return false; }
+      })(),
       text: buttonText,
       x: Math.round(ax), y: Math.round(ay),
       w: Math.round(aw), h: Math.round(ah),
@@ -13419,6 +13453,8 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
     // fallbacks above on purpose: those are guarded by `!identity`, so adding a
     // field before them would let a group key suppress a control's own text.
     if (e.group) identity += ` group=${JSON.stringify(e.group)}`;
+    if (e.sort) identity += ` (sort=${e.sort})`;
+    if (e.noBounds) identity += ` (range: the page declares no min/max)`;
     // detail='full' fields. href/src are what a compact listing structurally
     // cannot express, so they are the whole point of the level.
     if (e.href) identity += ` href=${JSON.stringify(e.href)}`;
@@ -14060,6 +14096,8 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
     if (has(e => e.submits))     L.push(`  - submits="..." — what a checkbox/radio POSTS when checked. NOT its state: whether it is ticked is the (checked) flag, and its absence means unticked.`);
     // Only when the notation is actually in the body (#13/#37): a page with one
     // radio group, or none, pays nothing for this line.
+    if (has(e => e.sort))        L.push(`  - (sort=ascending|descending|none|other) — the page's own aria-sort on a column header: which way it is sorted RIGHT NOW. \`none\` means sortable and currently unsorted, which is different from the flag being absent. A sort toggle CYCLES, so one click on an already-ascending column makes it descending.`);
+    if (has(e => e.noBounds))    L.push(`  - (range: the page declares no min/max) — this control has an aria-valuenow and no aria-valuemin/max, so its number has no declared scale. Do not assume 0..1 or 0..100.`);
     if (has(e => e.group))       L.push(`  - group="..." — which RADIO GROUP, as the page declares it (HTML's form owner + name attribute): a wire key, not a label. Members are mutually exclusive — picking one unpicks its group-mates and leaves other groups alone — so two rows that read alike but differ here are different controls. Absent when the group has one member.`);
     if (has(e => e.placeholder)) L.push(`  - placeholder="..." — a format HINT, not a value.`);
     // NAME THE TOKENS ACTUALLY PRESENT, not a fixed four. `activeHint` also returns
