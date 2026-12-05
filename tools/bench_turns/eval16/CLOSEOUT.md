@@ -178,10 +178,21 @@ the ref does not reach.
 
 ## Scoring, stated narrowly
 
-**ChromeBridge: 3 calls, task complete.** The other arm reached the label in 3
-and had not got the value. I stopped there rather than spend more of the user's
-budget making the gap wider, so **its final count is "3 and not yet answered",
-not a number to quote against ours.**
+**ChromeBridge 3 calls, Claude-in-Chrome 5.** I first stopped at 3-and-unanswered
+rather than spend more budget widening the gap; that left the comparison
+truncated, so it was finished. The two extra calls are ref guesses, which is
+exactly the cost: `ref_642` is the label, a scoped read of it returns the label
+alone, `ref_640` turns out to be an unrelated history link, and `ref_643` is
+where the value lives.
+
+**And the value arrives in two fragments.** `ref_643` is a generic whose own
+text is `", Saudi Arabia"` — a string beginning with a comma — with
+`ref_644 link "Dhahran"` nested inside it. The reader has to reassemble
+`Dhahran` + `, Saudi Arabia` and know which order. Ours returned
+`Headquarters | Dhahran, Saudi Arabia` as one string in one call, because
+`search_page` quotes the match's enclosing RECORD and marks the boundary the
+page declared. That is #26's table work and #42's record climb doing the
+reassembly instead of the reader.
 
 n=1, one site, one task. This is a capability demonstration, not a benchmark —
 the same framing as Part 1. What it does show, on a real public page with no
