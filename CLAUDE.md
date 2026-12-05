@@ -12393,9 +12393,23 @@ granted in the side panel is refused with the same message the agent gets.
     passes, and no user-agent spoofing or bot-check evasion was used to reach
     them.
 
-    **A live pass is owed and is not done.** The running service worker predates
-    this edit (`sw_info` says so), and reloading it needs `chrome://extensions`,
-    which is a closed scheme no tool here can reach.
+    **LIVE-VERIFIED** in the user's own Chrome after they reloaded the extension
+    (worker `sdgsfd`, age 118s, staleness read silent), against a controlled
+    probe injected into a granted origin — the method #67/#84/#116 use, because
+    the shape is rare enough that hunting for a real page carrying it costs more
+    than building one. All three directions in one batch:
+
+    ```
+    ref_5 | a "Custom parsing"  href="/docs#custom-parsing-and-formatting"
+    ref_6 | a "24 hour time"    href="/docs#twenty-four-hour-time-picker"
+    ref_7 | a "Disabling dates" href="/docs#disabling-specific-dates"
+    ref_8 | a "Solo"            href="/solo"        <- CONTROL, lone long hash still dropped
+    ref_9 | a "About"           href="/about"       <- CONTROL, untouched
+    ```
+
+    Pre-change the first three all read `/docs`. The readiness banner on that
+    same read used #102's wording — `THE DOM CHANGED 90ms AGO` — and the 90ms
+    was real, since the probe had just inserted five elements.
 
     Suites: 1678 checks. New — D14 (the fix, FAILING pre-change) plus D14b/D14c/
     D14d, all three passing in both arms.
