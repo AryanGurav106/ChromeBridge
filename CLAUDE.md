@@ -12680,6 +12680,71 @@ granted in the side panel is refused with the same message the agent gets.
     **Two single-task evals are not a series.** eval18 agreeing with eval17 is
     one task agreeing with another, and the closeout says so.
 
+
+131. **THE THIRD SHAPE: STRUCTURE, AND TWO FLAWS IN MY OWN FIXTURE THAT MADE IT
+    EASIER.** eval17 was navigate-heavy and eval18 form-heavy, and both came
+    out explained by one Chrome obstacle — net of the login eval18 was a dead
+    tie at 10 and 10. Neither asked an arm to understand a page's STRUCTURE.
+    eval19 is a table whose structure is the difficulty: a `colspan` header
+    giving four columns from three cells, a `<br>` inside a header, the same
+    table rendered twice, and a full-viewport `opacity:0` overlay — four shapes
+    fixed separately here, on one page.
+
+    | | ChromeBridge | Claude-in-Chrome |
+    |---|---|---|
+    | DAY / MEAN / REQUESTS | correct | correct |
+    | project, checked against app state | `report-18-9` | same |
+    | total / login / **net** | 9 / 2 / **7** | 19 / 9 / **10** |
+
+    **P3 was the first prediction in three evals to claim an advantage and the
+    prereg flagged it as likeliest to embarrass me.** It hit — 7 against 10,
+    and ours below its own eval18 figure. On one task, with no p-value.
+
+    **TWO FLAWS IN MY FIXTURE, BOTH MINE, BOTH NARROWING THE GAP.** The page
+    renders `Three days, four columns, one colspan` as visible copy — a
+    developer note leaking into the app — and the other arm's agent opened its
+    reasoning by quoting it. And the numbers are arithmetically self-checking:
+    the second Requests value over the first equals the Mean on every row
+    (4/12, 9/18, 1/7), which that agent used to confirm the column mapping
+    **without reading the structure at all**. I did not design that in and did
+    not notice until the report. **A fixture whose data lets you derive the
+    structure is not testing the structure**, and both flaws help the arm that
+    cannot read it — so 7-vs-10 is a LOWER bound on what this page can show,
+    and the eval did not measure what it was built to.
+
+    **P2 was HALF right and that is how it is scored.** Neither arm got the
+    table wrong. Both checked twice, by different means — ours spent a round
+    trip on scoped reads, theirs cross-checked arithmetically.
+
+    **WHAT OURS DID, verified by me rather than taken from the agent:** the
+    scoped read prints `--- TABLE (4 row(s) x 4 column(s)) ---` then
+    `Day | Requests | Requests | Mean (per hr)` with all nine data cells, the
+    span expanded and the `<br>` a space rather than fusing `Mean(per hr)`.
+    #26, #51 and #52 in one output. It cost a round trip, so it is not free —
+    flat text alone fits three column mappings and our agent said it would have
+    had a one-in-three chance from it.
+
+    **WHAT THEIRS REPORTED, and the new one is the sharpest thing in the
+    eval.** Its listing dropped six of the nine data cells with no notice —
+    *"it told it by omission"*. And switching `filter: interactive` to
+    `filter: all` RENUMBERED its refs while it reused the old ones, producing
+    *"five green successes, clicking the header and typing into nothing."*
+    Five reported successes that did nothing is the failure this project treats
+    as the worst available, and is why our equivalents carry a readback
+    verdict. Two recurring costs also reproduced for the third time: a popup
+    whose options never reach the listing that hands out refs, and a field
+    whose placeholder is shown where its value should be.
+
+    **AND I NEARLY DECLARED MY OWN COMMITTED PREREG WRONG.** Two checks said
+    the `opacity:0` overlay was not on the page. The page was **0 bytes** — my
+    own fixture reset had killed the curl session, so I was measuring a
+    logged-out response. Re-logged in: `position:fixed; inset:0; opacity:0;
+    pointer-events:none`, exactly as claimed. #16 in the direction that
+    DAMNS rather than flatters, which is the one that gets believed too easily.
+
+    **Three single-task evals are not a series**, and all three closeouts say
+    so.
+
 ## Debugging starting points
 
 | Symptom | Where to look |
