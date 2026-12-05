@@ -12614,6 +12614,72 @@ granted in the side panel is refused with the same message the agent gets.
     standing check for a selector that two tripwires already pin byte-identical
     would be the third spelling).
 
+
+130. **A SECOND SCENARIO, AND NET OF THE LOGIN THE TWO ARMS ARE EXACTLY
+    LEVEL.** eval17's honest headline was that most of its 7-vs-21 gap was one
+    Chrome obstacle and that underneath it the arms were 6 and 8 — close. That
+    reading deserved a test rather than a repetition, so eval18 is form-heavy
+    instead of navigate-heavy, reports turns SPLIT so the obstacle can be taken
+    out, and its pre-registration was **committed before either arm ran**
+    (eval17's was written first and committed after, which is weaker than it
+    needs to be).
+
+    | | ChromeBridge | Claude-in-Chrome |
+    |---|---|---|
+    | all three projects, right region and plan | **yes** | **yes** |
+    | total calls | **12** | **16** |
+    | …on the login | 2 | 6 |
+    | **…net of the login** | **10** | **10** |
+
+    Correctness checked against the app's own state, never a self-report.
+    **P2 hit more strongly than it was written** — the prereg said that if the
+    net gap came out LARGE then eval17's reading was wrong and the closeout had
+    to say so. It is zero.
+
+    **P3 MISSED, and the prereg had ranked it as the likeliest to.** The eval
+    was partly designed around the sentinel trap (#25's family: a `<select>`
+    opening on a value the app rejects). It never fired — that control is a
+    native `<select>` and the other arm's listing renders its options and
+    selected state correctly, by its own account. **So half this eval's design
+    measured nothing**, and the only reason that is visible rather than quietly
+    dropped is that P3 was written down in advance.
+
+    **A TIE ON THE NUMBER IS NOT A TIE ON THE MECHANISM**, and that is worth
+    more than the equality. The other arm's ten went on things ours does not
+    have: the region popup's options are absent from the only listing that
+    hands out refs, so it clicked all three by pixel coordinate after a
+    screenshot (*"the listing came back byte-identical to before the click, so
+    I concluded the click had silently no-opped. It had not."*); that control's
+    listing is its LABEL rather than its state, so there was no way to verify a
+    region had been chosen; and an unlabelled checkbox rendered as
+    `checkbox "on"`, the DOM default — fix #6, the oldest entry in this file.
+    P4 reproduced too: 6 login calls against 2, the same password-manager
+    obstacle, and its agent wrote that *"nothing in the tooling hinted at the
+    cause or at 'open a new tab'; I only got there by elimination."*
+
+    **THE REF REPORT WAS REPRODUCED AND IS NOT A DEFECT.** Our arm reported
+    refs shifting — *"ref_76 (the name input) was now a `<td>`"* — and theorised
+    that mmids are restamped in document order on every read. **Measured: that
+    theory is wrong about our collector.** A row added above a dialog in the
+    same document leaves the input on mmid 16 with **zero mmids changing
+    identity**; the documented additive design holds. The real mechanism is a
+    NAVIGATION: this fixture is server-rendered, so a create is POST then
+    redirect then a full page load, and a new document means a registry
+    counting from zero. Measured again: after the reload the old ref names
+    **nothing in the listing**, and a `<td>` can carry a stamped mmid without
+    being a listed entry — which is the `<td>` the agent saw. Refs being
+    per-document is #1. What stopped it mattering is `fill_form`'s writability
+    guard (#40) refusing all three fields and naming why, so it cost one call
+    rather than a corrupt project.
+
+    **Nothing shipped for it**, and the reason is stated rather than implied:
+    after a reload, "this ref is from a previous document" and "this ref names
+    a `<td>` in this one" are indistinguishable from inside a single
+    `fill_form` call, and the guard already prevents the harm.
+
+    **Two single-task evals are not a series.** eval18 agreeing with eval17 is
+    one task agreeing with another, and the closeout says so.
+
 ## Debugging starting points
 
 | Symptom | Where to look |
