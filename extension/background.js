@@ -14604,6 +14604,24 @@ function _clickEffectPage(sel) {
     if (el) {
       const parts = [];
       try { if (typeof el.checked === 'boolean') parts.push('c:' + el.checked); } catch (e) {}
+      // A <label>'S STATE LIVES ON THE CONTROL IT IS DECLARED FOR. Measured on
+      // MUI's Rating: clicking a half-star <label> sets the rating, and the
+      // guard said NO EFFECT -- because the state moved to a visuallyHidden
+      // <input type=radio> SIBLING, nothing textual changed, and the <label>'s
+      // own attributes did not move. A false NO EFFECT on a click that worked
+      // tells an agent to disbelieve a correct action, which is the expensive
+      // direction (#120 shipped the aria-sort half of this and left this case
+      // open).
+      // `HTMLLabelElement.control` is HTML's own association -- `for=` or
+      // wrapping, resolved by the spec rather than by us walking siblings and
+      // guessing which input a label means.
+      try {
+        const _c = el.control;
+        if (_c) {
+          if (typeof _c.checked === 'boolean') parts.push('lc:' + _c.checked);
+          if (_c.value != null && typeof _c.value === 'string') parts.push('lv:' + _c.value.slice(0, 24));
+        }
+      } catch (e) {}
       try { if (el.value != null && typeof el.value === 'string') parts.push('v:' + el.value.length + ':' + el.value.slice(0, 24)); } catch (e) {}
       // EVERY ARIA ATTRIBUTE WHOSE VALUE AN ACTIVATION CAN CHANGE, not the six
       // someone thought of first. A live agent clicked antd's Amount header, the

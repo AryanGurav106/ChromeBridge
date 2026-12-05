@@ -1631,7 +1631,17 @@ So the sighting predates that path, or was taken on a build where `line` was
 absent and the fallback formatter ran. **I was one edit from shipping a
 duplicate fix for a defect that does not exist**, which is #16's rule applied
 to a backlog item: a claim assembled by READING gets re-derived by RUNNING.
-The two that remain: a control that only exists while hovered has a zero-width box,
+**And the second is FIXED 2026-12-05.** The remaining false `NO EFFECT` class
+— MUI's Rating, where clicking a half-star `<label>` sets the rating and the
+state moves to a `visuallyHidden` `<input type=radio>` SIBLING — is closed by
+reading `HTMLLabelElement.control`, which is HTML's own `for=`/wrapping
+association resolved by the spec rather than by walking siblings and guessing
+which input a label means. Measured in both directions: the rating label goes
+`lc:false -> lc:true` and no longer reports NO EFFECT, while an inert button
+still does. W20f fails against the pre-fix snapshot with `st '' -> ''` — no
+state read at all — and W20c, the inert-button control, passes in both arms.
+
+The one that remains: a control that only exists while hovered has a zero-width box,
 so "act on that ref" cannot reach it; and a second false `NO EFFECT` class the
 #120 ARIA widening does not cover — a rating label whose state lives on a
 `visuallyHidden` radio SIBLING, where nothing textual moves either.

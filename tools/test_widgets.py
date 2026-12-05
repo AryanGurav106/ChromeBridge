@@ -674,6 +674,11 @@ async def main():
             "<tr><td>20</td></tr></tbody></table>"
             "<div id=sld role=slider aria-valuenow=20 aria-valuemin=0"
             " aria-valuemax=100 tabindex=0 style='width:120px;height:20px'></div>"
+            # W20f's shape: the label is mmid 6, its control is hidden.
+            "<label id=star for=rr style='width:20px;height:20px;"
+            "display:inline-block'>&#9733;</label>"
+            "<input id=rr type=radio name=rate value=1 style='position:absolute;"
+            "width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)'>"
             "<script>document.getElementById('tg').addEventListener('click',function(){"
             "const p=this.getAttribute('aria-pressed')==='true';"
             "this.setAttribute('aria-pressed',p?'false':'true');});"
@@ -693,7 +698,7 @@ async def main():
         # never reached the code is the vacuous-fixture problem pointing the
         # other way, and it is why W20d/W20e were written against a real DOM.
         await cp.evaluate("()=>{document.querySelectorAll("
-                         "'input,button,th[aria-sort],[role=slider]')"
+                         "'input,button,th[aria-sort],[role=slider],label[for]')"
                          ".forEach((e,i)=>e.setAttribute('mmid',String(i+1)));}")
 
         async def _eff(sel):
@@ -730,6 +735,17 @@ async def main():
         check("W20e ...and so does a slider's aria-valuenow, which changes no"
               " text anywhere on the page",
               _c5, f"st {_b5.get('st')!r} -> {_a5.get('st')!r}")
+        # W20f: MUI's Rating. Clicking a half-star <label> sets the rating, and
+        # the state moves to a visuallyHidden <input type=radio> SIBLING -- so
+        # nothing textual changes, the label's own attributes do not move, and
+        # the guard said NO EFFECT on a click that had worked. A false NO EFFECT
+        # tells an agent to disbelieve a correct action, which is the expensive
+        # direction. `HTMLLabelElement.control` is HTML's own association, `for=`
+        # or wrapping, resolved by the spec rather than by walking siblings.
+        _b6, _a6, _c6 = await _eff("[mmid='6']")
+        check("W20f a <label> whose state lives on the control it is declared"
+              " for registers as an effect",
+              _c6, f"st {_b6.get('st')!r} -> {_a6.get('st')!r}")
         await cp.close()
 
         # ---- W19: `near=` must be text a HUMAN CAN SEE -----------------------
