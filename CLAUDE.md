@@ -11926,6 +11926,27 @@ granted in the side panel is refused with the same message the agent gets.
     is paired rather than remembered. **Mind2Web byte-identical at 177/186
     recalled and 164/186 exact; findability 0.9820 strict and 1.0000 credited
     over the same 34 frozen sites; suites 21/21 at 1,663.**
+
+    **AND THE IDENTITY GUARANTEE HOLDS AT A LARGER SCALE THAN THE LAST RECORDED
+    RUN**, which is the generality half and the one that decides whether
+    admitting elements was safe:
+
+    | | #105 (before) | now, with both changes |
+    |---|---|---|
+    | sites attempted / usable | — / 258 | 445 / **270** |
+    | controls, light DOM | 34,427 | **35,780** |
+    | …piercing shadow roots and same-origin frames | 34,841 | **36,195** |
+    | entries produced | 74,784 | **77,739** |
+    | **lost identities — core / deep / declared** | **0 / 0 / 0** | **0 / 0 / 0** |
+    | sites with any loss | 0 | **0** |
+    | drop reasons outside the permitted set | 0 | **0** |
+
+    175 of the 445 are UNMEASURED and NAMED — bot walls, consent walls,
+    navigation timeouts and HTTP/2 errors — never counted as passes, and no
+    user-agent spoofing or bot-check evasion was used to reach them. That is the
+    standing sample bias: the corpus skews toward pages that let a headless
+    browser in. The probe's `--selftest` was confirmed firing BEFORE the run,
+    which is what makes three zeros worth printing (PRINCIPLES 15).
     **AND CAPTURING THAT BASELINE FOUND AN UNRECORDED GAIN.** #78 records
     Mind2Web exact-own at **161/186**; it is **164/186**, +3, while the headline
     is unchanged. `git log --since=2026-11-20` on the benchmark and its ruler
