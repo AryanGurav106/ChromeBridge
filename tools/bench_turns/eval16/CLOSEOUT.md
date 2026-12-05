@@ -199,3 +199,58 @@ the same framing as Part 1. What it does show, on a real public page with no
 confound: the two tools #32 added are the difference between 250 tokens and
 6,000 for the same table fact, and the declared-boundary marking in
 `search_page` is the difference between getting a value and getting its label.
+
+---
+
+# Part 3 — the recorded flow against every edge case the fixture can produce
+
+`acme-invoice-deepdive` is 5 steps across 4 pages: navigate, log in, filter,
+drill into one invoice, verify. Replayed once per chaos flag, each run against a
+freshly reset fixture.
+
+| chaos flag | what it does to the app | result |
+|---|---|---|
+| `reorder` | rows come back in a different order | **PASS** 5/5 |
+| `insert` | extra rows appear | **PASS** 5/5 |
+| `remove` | rows disappear | **PASS** 5/5 |
+| `paginate` | the list becomes paginated | **PASS** 5/5 |
+| `badge` | the nav count changes (#59's live shape) | **PASS** 5/5 |
+| `depends` | a field's dependency changes | **PASS** 5/5 |
+| `rename` | the submit button becomes "Log in" | FAIL, at the target |
+| `ja` | the whole UI is localised to Japanese | FAIL, at the target |
+| `formwide` | the form's behaviour changes | FAIL, **at the postcondition** |
+| `expire` | the session expires mid-run | FAIL, **at the postcondition** |
+
+**Six of ten survive, and they are the right six** — every one is data drift,
+which is what the descriptor ladder and the record-text witness exist for. A
+re-sort is the case #72 measured at 94.4% WRONG before the witness landed.
+
+**The four failures are the better half, and two of them are the strongest
+evidence here.** `rename` and `ja` fail at target resolution, which is correct:
+the submit button's declared name genuinely changed, and nothing else on the
+page identifies it. Both name the exact target and say which of the step's
+three it was.
+
+`formwide` and `expire` fail at the **postcondition**, and that is the case a
+weaker system reports as a PASS:
+
+```
+formwide  step 1 (fill_form): url is 'http://localhost:8787/',       recorded '…/projects'
+expire    step 1 (fill_form): url is 'http://localhost:8787/login',  recorded '…/projects'
+```
+
+The fill ran. The submit reported no error. The login silently did not take, and
+the only thing that knew was the assertion promoted from an observation the
+agent made while recording. That is the whole argument for compiling
+postconditions out of a recording rather than asking someone to write them.
+
+## An honest note about my own work
+
+The viewport clause fired on **2 of the 4 failures** — `rename` and `ja` — where
+it is not the cause: *"The window is also a different WIDTH than when this was
+recorded: 1280px now against 1094px then."* It is correctly framed as a
+possibility rather than a verdict (#57 reports it only on a resolve failure, and
+only ever as a cause), and on a 1280-vs-1094 difference it is a weak lead that
+fired every time a resolve failed. Recorded rather than smoothed over: a clause
+that appears on every failure of one kind is drifting toward the always-on
+warning #15 priced, and it is mine.
