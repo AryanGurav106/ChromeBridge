@@ -1068,8 +1068,22 @@ function _rectForPage(selector) {
   // WHAT IT COMPARES, and why each field is here: everything is a DECLARATION
   // (PRINCIPLES 1 and 4) — the tag, the ARIA role, the accessible-ish name, the
   // declared disabled state, the destination, and a hash of the nearest DECLARED
-  // RECORD's text (`tr,li,dl,article,figure,fieldset` — the same record notion
-  // `_climbTo` uses, #47). No size, no class name, no wordlist.
+  // RECORD's text — HTML's own grouping elements AND ARIA's half of the same
+  // list, which is the spelling `recordAtoms` uses. #121 widened that one and
+  // left these two narrow, and the comment here went on claiming parity; a
+  // `div[role=row]` grid therefore had NO record component in this signature
+  // while the identical grid built from `<tr>` had one, which is #121's own
+  // rank-2 finding one layer over. PRINCIPLES 17, and #111 measured what two
+  // spellings of "record" cost: a published 43.9% describing nothing that ran.
+  //
+  // BOTH HALVES before changing it (tools/audit_record_selector_parity.py, 30
+  // frozen sites, 9,346 elements, both spellings on the SAME element at the
+  // SAME instant so nothing can line up with the arm): **129 elements (1.38%)
+  // GAIN a record they had none of, and 0 (0.00%) have a wide hash that moves
+  // between two reads of a settled page while the narrow one holds.** Strictly
+  // additive — 0 elements had a record under the narrow spelling and none
+  // under the wide, which is the control that this is a widening rather than a
+  // rewrite. No size, no class name, no wordlist.
   //
   // DELIBERATELY NOT the rect. Measured across 18 hostile fixtures: a cookie
   // banner pushing the page down, a lazy image reflowing a column and a re-sort
@@ -1078,7 +1092,8 @@ function _rectForPage(selector) {
   const _obsSig = (el) => {
     const norm = (x) => (x || '').replace(/\s+/g, ' ').trim();
     const h = (x) => { let v = 5381; for (let i = 0; i < x.length; i++) v = ((v << 5) + v + x.charCodeAt(i)) | 0; return v; };
-    let rec = null; try { rec = el.closest('tr,li,dl,article,figure,fieldset'); } catch (e) {}
+    let rec = null; try { rec = el.closest('tr,li,dl,article,figure,fieldset,'
+      + '[role="row"],[role="listitem"],[role="article"]'); } catch (e) {}
     return { tag: (el.tagName || '').toLowerCase(), role: el.getAttribute('role') || '',
       name: norm(el.getAttribute('aria-label') || el.innerText || el.value || el.title || el.alt || ''),
       dis: !!((el.matches && el.matches(':disabled')) || el.getAttribute('aria-disabled') === 'true'),
@@ -11902,8 +11917,22 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
   // WHAT IT COMPARES, and why each field is here: everything is a DECLARATION
   // (PRINCIPLES 1 and 4) — the tag, the ARIA role, the accessible-ish name, the
   // declared disabled state, the destination, and a hash of the nearest DECLARED
-  // RECORD's text (`tr,li,dl,article,figure,fieldset` — the same record notion
-  // `_climbTo` uses, #47). No size, no class name, no wordlist.
+  // RECORD's text — HTML's own grouping elements AND ARIA's half of the same
+  // list, which is the spelling `recordAtoms` uses. #121 widened that one and
+  // left these two narrow, and the comment here went on claiming parity; a
+  // `div[role=row]` grid therefore had NO record component in this signature
+  // while the identical grid built from `<tr>` had one, which is #121's own
+  // rank-2 finding one layer over. PRINCIPLES 17, and #111 measured what two
+  // spellings of "record" cost: a published 43.9% describing nothing that ran.
+  //
+  // BOTH HALVES before changing it (tools/audit_record_selector_parity.py, 30
+  // frozen sites, 9,346 elements, both spellings on the SAME element at the
+  // SAME instant so nothing can line up with the arm): **129 elements (1.38%)
+  // GAIN a record they had none of, and 0 (0.00%) have a wide hash that moves
+  // between two reads of a settled page while the narrow one holds.** Strictly
+  // additive — 0 elements had a record under the narrow spelling and none
+  // under the wide, which is the control that this is a widening rather than a
+  // rewrite. No size, no class name, no wordlist.
   //
   // DELIBERATELY NOT the rect. Measured across 18 hostile fixtures: a cookie
   // banner pushing the page down, a lazy image reflowing a column and a re-sort
@@ -11912,7 +11941,8 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
   const _obsSig = (el) => {
     const norm = (x) => (x || '').replace(/\s+/g, ' ').trim();
     const h = (x) => { let v = 5381; for (let i = 0; i < x.length; i++) v = ((v << 5) + v + x.charCodeAt(i)) | 0; return v; };
-    let rec = null; try { rec = el.closest('tr,li,dl,article,figure,fieldset'); } catch (e) {}
+    let rec = null; try { rec = el.closest('tr,li,dl,article,figure,fieldset,'
+      + '[role="row"],[role="listitem"],[role="article"]'); } catch (e) {}
     return { tag: (el.tagName || '').toLowerCase(), role: el.getAttribute('role') || '',
       name: norm(el.getAttribute('aria-label') || el.innerText || el.value || el.title || el.alt || ''),
       dis: !!((el.matches && el.matches(':disabled')) || el.getAttribute('aria-disabled') === 'true'),

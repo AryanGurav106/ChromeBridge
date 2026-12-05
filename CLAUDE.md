@@ -12563,6 +12563,57 @@ granted in the side panel is refused with the same message the agent gets.
 
     Suites: 1686 checks. New — FH1 plus its two controls.
 
+
+129. **ONE RECORD NOTION, SPELLED TWO WAYS, AND THE COMMENT CLAIMED PARITY.**
+    #121 widened `recordAtoms`' record selector to ARIA's half of the list and
+    recorded that `_obsSig` keeps the HTML-only spelling, needing its own
+    both-halves measurement before being touched. It sat there.
+
+        recordAtoms   tr,li,dl,article,figure,fieldset,
+                      [role="row"],[role="listitem"],[role="article"]
+        _obsSig x2    tr,li,dl,article,figure,fieldset
+
+    `_obsSig` is the observe-to-act signature — it hashes the nearest declared
+    RECORD's text so acting on a ref can notice the element is not the one that
+    was read. **On a `div[role=row]` grid the narrow spelling finds no record at
+    all**, so that component of the signature is simply absent, while the
+    identical grid built from `<tr>` has it. That is #121's own rank-2 finding
+    one layer over. And `_obsSig`'s comment said it was "the same record notion
+    `_climbTo` uses", which had stopped being true.
+
+    PRINCIPLES 17 is why this is not a style question: **#111 measured what two
+    spellings of "record" cost** — a published 43.9% describing nothing that
+    ran, because a probe and the code disagreed about the word.
+
+    **BOTH HALVES, because widening a signature makes it MORE sensitive and the
+    action path is where a false positive costs a refused click.**
+    `tools/audit_record_selector_parity.py`, selftest shown firing, 30 frozen
+    sites, 9,346 elements, **both spellings evaluated on the SAME element at the
+    SAME instant** so nothing about the page can line up with the arm (#19):
+
+    | | |
+    |---|---|
+    | GAIN — no record narrow, has one wide | **129 (1.38%)** |
+    | COST — wide hash moves between two reads of a settled page while narrow holds | **0 (0.00%)** |
+    | CONTROL — record narrow but NOT wide | **0**, so this is a widening and not a rewrite |
+
+    Strictly additive with no measured false positive, so it ships. Both copies
+    changed identically, which OB1 pins byte-for-byte.
+
+    **C49 CAUGHT ME WITHIN THE HOUR.** Adding the probe made `tools/PROBES.md`
+    stale and the check written earlier the same day failed the suite, naming
+    the first differing line and both sides. That is the second time today a
+    check I added for one reason caught something I did for another.
+
+    Regression: Mind2Web **unchanged at 0.9516 recall / 0.8817 exact**,
+    findability **0.9824 strict**, suites 21/21 at 1686 — expected, since
+    `_obsSig` feeds the staleness comparison rather than the listing, and
+    verified rather than assumed.
+
+    Suites: 1686 checks (no new checks — the measurement is the probe, and a
+    standing check for a selector that two tripwires already pin byte-identical
+    would be the third spelling).
+
 ## Debugging starting points
 
 | Symptom | Where to look |

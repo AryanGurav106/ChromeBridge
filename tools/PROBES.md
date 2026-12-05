@@ -77,6 +77,7 @@ that have never been shown capable of coming out differently.
 | `audit_readiness_rate.py` | yes | HOW OFTEN THE READINESS BANNER FIRES AT THE MOMENT AN AGENT ACTUALLY READS. |
 | `audit_record_cost_live.py` | yes | What does `recordAtoms` cost the REAL collector, per read? |
 | `audit_record_definition.py` | yes | What IS a record? The shipped answer and the measured answer are different. |
+| `audit_record_selector_parity.py` | yes | ONE RECORD NOTION, SPELLED TWO WAYS — what closing the gap would buy and cost. |
 | `audit_record_witness.py` | — | Can a tied crowd's ordinal be WITNESSED by what the page declares about the RECORD? |
 | `audit_retext_prevalence.py` | — | How much of a REAL page's DOM churn is a re-text rather than a structural change? |
 | `audit_retext_tier.py` | — | Does a childList record that only moves TEXT NODES belong in the structural tier? |
@@ -94,4 +95,4 @@ that have never been shown capable of coming out differently.
 
 ---
 
-67 probes, 24 with a selftest (36%).
+68 probes, 25 with a selftest (37%).
