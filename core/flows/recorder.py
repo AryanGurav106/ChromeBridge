@@ -675,9 +675,32 @@ class Recorder:
                 if k not in before:
                     unproven.append((_n, k[0], k[1] if len(k) > 1 else "", _n == 0))
 
-        for st in kept:
+        # AN ASSERTION MAY ONLY NAME A VALUE THAT HAD BEEN TYPED BY THE TIME IT
+        # WAS OBSERVED, and the restriction was already written one step lower
+        # for TARGETS while this half matched on bare string equality (#21 --
+        # one concept, two spellings, and the untagged copy is the one that
+        # drifted).
+        #
+        # Found live: a flow read an invoice's Reference at step 6 and typed
+        # that same string as a project name at step 9, so `_paramize` rewrote
+        # the step-6 assertion to `text: "{{project_name}}"`. A default replay
+        # is fine and that is what makes it dangerous -- but
+        # `run_flow(vars={"project_name": "x"})` then asserts that the
+        # INVOICE's reference is "x", which is a claim about the app's own data
+        # that the caller never made. App DATA THE FLOW READ had been turned
+        # into a parameter because a later step happened to type the same
+        # characters.
+        #
+        # `<=`, NOT `<`, and the difference is the whole of #54: a target
+        # exists BEFORE its step runs, so it cannot carry a value that step
+        # types; an expectation is observed AFTER, so a value typed BY THAT
+        # STEP legitimately appears in it -- type a name, then assert the name
+        # is on screen. Anything introduced LATER was not typed yet when this
+        # was observed, so an equal string there is a coincidence.
+        for _n, st in enumerate(kept):
             if st.expect:
-                st.expect = _paramize(st.expect)
+                by_now = {nm for nm, at in var_at.items() if at <= _n}
+                st.expect = _paramize(st.expect, only=by_now)
 
         # ...AND SO MUST THE TARGET, FOR THE SAME REASON ONE STEP LOWER.
         #

@@ -1218,6 +1218,50 @@ async def record_and_replay():
           asked and set(asked) == {"beta-svc"},
           f"search_page called with {asked}")
 
+    # ---- FV10: APP DATA THE FLOW *READ* IS NOT A PARAMETER. --------------
+    #
+    # `_paramize` matched on bare string equality with no notion of WHEN a
+    # variable was introduced, while the TARGET half one step lower had the
+    # restriction written out in full (#21 -- one concept, two spellings, and
+    # the untagged copy drifted). Found live while recording a four-page
+    # workflow: the flow READ an invoice's Reference at an early step and later
+    # TYPED that same string as a project name, so the early assertion was
+    # rewritten to `{{project_name}}`. A default replay passes, which is what
+    # makes it dangerous; `run_flow(vars={"project_name": "x"})` then asserts
+    # that the INVOICE's reference is "x" -- a claim about the app's own data
+    # that the caller never made.
+    fbv9 = FakeBridge([E(80, "a", name="INV-1008", href="/invoices/INV-1008"),
+                       E(81, "input", type_="text", name="Project name",
+                         editable=True, clickable=False),
+                       E(82, "button", name="Create", type_="submit")])
+    rv9 = Recorder("mk9", fbv9.entries_fn)
+    # Step 0 READS the reference off the page. It is app data, not input.
+    ci9 = {"action": "left_click", "ref": "ref_80", "tabId": 1}
+    ct9 = await rv9.before("computer", ci9)
+    rv9.after("computer", ci9, "Clicked ref_70.", ct9)
+    rv9.after("search_page", {"pattern": "REF-3381", "tabId": 1},
+              '1 match(es) for "REF-3381":\n  <td> REF-3381', {})
+    # Step 1 TYPES the same characters, which is what introduces the variable.
+    vi9 = {"fields": [{"ref": "ref_81", "value": "REF-3381"}],
+           "submit": True, "submit_ref": "ref_82", "tabId": 1}
+    vt9 = await rv9.before("fill_form", vi9)
+    rv9.after("fill_form", vi9, "Filled 1/1", vt9)
+    rv9.after("search_page", {"pattern": "REF-3381", "tabId": 1},
+              '1 match(es) for "REF-3381":\n  <td> REF-3381', {})
+    vf9, _ = rv9.compile()
+    e9a = ((vf9.steps[0].expect or {}).get("search") or {}).get("pattern")
+    e9b = ((vf9.steps[1].expect or {}).get("search") or {}).get("pattern")
+    check("FV10 a value the flow READ before it was ever typed keeps its "
+          "literal — app data is not a parameter",
+          e9a == "REF-3381", f"step 0 asserts {e9a!r}")
+    # THE CONTROL, and it is what keeps this from being "never substitute".
+    # `<=` not `<`: a target exists BEFORE its step runs so it cannot carry a
+    # value that step types, but an expectation is observed AFTER -- type a
+    # name, then assert the name is on screen, which is #54's whole point.
+    check("FV10b CONTROL: the TYPING step's own assertion is still the "
+          "variable — the boundary is <=, not <",
+          e9b == "{{project_name}}", f"step 1 asserts {e9b!r}")
+
     # ---- FV7: ...AND SO MUST THE TARGET. ---------------------------------
     #
     # FV6 connected the typed INPUT to the ASSERTION. The TARGET stayed

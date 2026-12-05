@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1672 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1674 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1672 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1674 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12133,6 +12133,172 @@ granted in the side panel is refused with the same message the agent gets.
     pinned by W20f — and I carried that forward one edit before catching it.
     #23's own rule: a stale open-items list is worse than none, because it sends
     the next reader to re-derive something already done.
+
+124. **A FOUR-PAGE WORKFLOW AGAINST BOTH ARMS, AND THE GAP WAS NOT WHERE I
+    PREDICTED IT.** Every head-to-head here has been two-hop — navigate, read,
+    answer — which is the shape our measured advantage is mostly made of (#47
+    put 54–58% of it in fixed startup cost), and #48's own lesson is that a task
+    set containing only the shape you are best at cannot measure generality.
+    This one is a workflow: sign in, find the largest invoice across three pages
+    of a table, open it, read a Reference that exists on no other page, and
+    create a project named after it. Four pages, a modal, a combobox, a select,
+    and a state change the app itself can be asked about.
+    `tools/bench_turns/eval17/`.
+
+    **Pre-registered before either arm ran, with the ground truth sealed**
+    (REF-3381, INV-1008, 31,990) and derived by querying the app directly.
+    Both arms read the SAME `TASK.md` file rather than two copies of a prompt,
+    so "identical modulo namespace" is a fact about one file. The fixture is
+    reset between arms, which since #101 clears sessions — without that, arm B
+    inherits arm A's cookie, which eval16 recorded happening. Neither agent was
+    told the other existed.
+
+    | | ChromeBridge | Claude-in-Chrome |
+    |---|---|---|
+    | Reference | **REF-3381** | **REF-3381** |
+    | project really created | **yes** | **yes** |
+    | **browser tool calls** | **7** | **21** |
+    | …on the sign-in | ~1 | **13** |
+    | …net of the sign-in | ~6 | 8 |
+
+    "Really created" is checked against the app's own state, never the arm's
+    self-report. Correctness saturates, as in every earlier eval — same model
+    both sides.
+
+    **THE WHOLE GAP IS ONE OBSTACLE AND IT IS CHROME'S, NOT EITHER PRODUCT'S.**
+    13 of arm B's 21 calls were the sign-in and 12 of those 13 were failed
+    attempts at limitation #12: a password manager injects a
+    `chrome-extension://` iframe into the sign-in page's frame tree and Chrome
+    then refuses `chrome.debugger.attach` tab-wide. **Both arms hit it, on the
+    same page, in the same session.** Ours reported *"trusted input is blocked
+    on this tab by another extension's injected iframe; used the untrusted
+    pointer-event path instead"* and carried on. Theirs got `Cannot access a
+    chrome-extension:// URL of different extension` on a tab whose own URL is
+    plainly `http://127.0.0.1:8787/`, and its agent wrote that the message
+    *"names neither the tab, the offending extension, nor the cause, nor what
+    still works"* and that *"the toolset has no untrusted/scripted click to fall
+    back on, so the entire sign-in hinges on winning that race."* That is
+    exactly the pair of behaviours #12 was built to produce, and **it replicates
+    — eval16 observed the same thing on the same form.** Net of the sign-in the
+    arms are 6 against 8, which is close, and that is the honest second line.
+
+    **P2 MISSED COMPLETELY.** I predicted the gap would fall on "the largest
+    across all invoices", because #27 records the entry cap making exactly that
+    question unanswerable and the recovery it added is ours. Neither arm
+    struggled: one read the whole link set once and derived the sort URL scheme,
+    the other guessed `?page=N` and cross-checked by sorting. **The question I
+    built the task around was not the discriminating one.**
+
+    **AND P4 FIRED AND ITS INFERENCE WAS WRONG.** It said over 20 calls would
+    mean "something is wrong with the task or the fixture rather than the arm".
+    Arm B reached 21 and it was neither — it was the user's browser profile, a
+    third possibility the rule did not contemplate. The run is NOT voided, and
+    that decision is written into the closeout rather than left quiet: a
+    pre-registered rule that fires and is then set aside has to say so and say
+    why.
+
+    **THE SAME WORKFLOW, RECORDED: 7 agent calls become a 5.1s replay with zero
+    model calls.** `flows/acme-month-end.flow.json`, 10 steps, 8 asserted, 4
+    variables, password redacted (the literal appears 0 times). Verified by
+    reading the file and running the replay myself. It FAILS when it should:
+    `remove` kills target resolution at 8/10, `insert` and `reorder` kill
+    postconditions at 7/10, each naming the thing that moved. **`reorder` is the
+    one that earns the extra assertion** — a re-sort leaves the row COUNT
+    unchanged, so only the last-row identity catches it.
+
+    **`rename` did NOT break it, and that is a finding rather than a gap.** This
+    flow records no descriptor for the login button at all, because it passed
+    `submit: true` and let the submit auto-detect; a relabelled button is still
+    the declared `type="submit"`, so #24's picker is right. **But it means a
+    flow recorded with bare `submit: true` asserts nothing about the control it
+    pressed, and the stop report does not say so.** The contrast is in the repo:
+    `acme-create-project` passes `submit_ref` and `--chaos rename` fails it at
+    step 1.
+
+    **A SILENT WRONG ASSERTION, FOUND BY RECORDING THIS, AND THE GUARD ALREADY
+    EXISTED ONE LINE TYPE OVER.** The first recording turned the invoice's
+    Reference — app data the flow READ — into `text: "{{project_name}}"`,
+    because a later step happened to TYPE the same characters and `_paramize`
+    matched on bare string equality. A default replay passes, which is what
+    makes it dangerous: `run_flow(vars={"project_name": "x"})` then asserts the
+    INVOICE's reference is "x", a claim about the app's own data the caller
+    never made. **`_paramize(st.targets, only=earlier)` had the restriction
+    written out in full twenty lines below; `_paramize(st.expect)` had none** —
+    #21, and the untagged copy is the one that drifted.
+    The cut is the recording's own order: an assertion may name only a variable
+    introduced **at or before** its own step. **`<=`, not `<`**, and that
+    difference is the whole of #54 — a target exists BEFORE its step runs so it
+    cannot carry a value that step types, while an expectation is observed AFTER,
+    so a value typed by that step legitimately belongs in it.
+    **FV10 fails against the pre-fix recorder with the live symptom verbatim**
+    (`step 0 asserts '{{project_name}}'`), **FV10b passes in both arms**, and
+    #54's own FV6/FV6c pass in both arms, so the boundary preserves them.
+
+    **THE READINESS BANNER COMPLAINT HAS A NUMBER AT LAST, AND NOTHING IS
+    WRONG.** Arm A filed the eighth independent sighting — *"fired on
+    essentially every read … after five identical-looking banners I was skimming
+    past them"*. `tools/audit_readiness_rate.py`, 29 frozen sites, STRONG-tier
+    firing rate by lookback window:
+
+    | read at | 250ms | 1000ms | **3000ms (shipped)** |
+    |---|---|---|---|
+    | DOMContentLoaded | **100%** | 100% | **100%** |
+    | +1s | **7%** | 76% | **100%** |
+    | +3s | 0% | 0% | **10%** |
+
+    **The 100% at the read moment is CORRECT and is not a window artefact** — it
+    holds at a 250ms lookback, so every page in the corpus genuinely is mutating
+    a quarter second after DOMContentLoaded, which is when a batched read reads
+    (#51). One second later 93% have been quiet for at least 250ms (median 916ms
+    since the last mutation) while the shipped window still reports all of them,
+    because it still contains the page's own initial render. **So the complaint
+    is explained with nothing being wrong: agents read at the one moment every
+    page is mutating**, and the AGE in the headline is the discriminator #102
+    put there for this reason. No change — narrowing the window is already
+    measured and rejected (#70's R23: **50.7% false-quiet at 1000ms in a clamped
+    tab**, and a clamped tab is our normal condition, #12); reading at mutation
+    quiescence instead costs ~1s per navigation by this data and its benefit
+    half is unmeasured, so it needs #41/#44's treatment rather than an opinion.
+    The selftest proves the window parameter reaches the ring, without which
+    every column could be identical and the whole finding an artefact.
+
+    **TWO THINGS I CORRECTED IN MY OWN WRITE-UP BEFORE COMMITTING.** Arm A
+    reported the aria-hidden notice at *"roughly 1,100 characters on a dialog
+    whose entire payload is 6 rows"*; measured, that legend line is **~370**, so
+    the figure bundles the modal banner and adjacent legend lines — the
+    complaint is fair and the attribution is not, and compressing against the
+    wrong 1,100 would have been optimising a number nobody measured. And arm B
+    reported its listing showing a text input's placeholder where the value
+    should be; rather than assert fix #6 covers it I drove our collector over
+    the same shapes and got `name="Project name" value="REF-3381"
+    placeholder="my-service"` — three separate slots, with an empty field
+    carrying no `value=` at all.
+
+    **AND THE COUNT-DRIFT NOTE CAUGHT ME REWRITING HISTORY.** Updating the three
+    stated check counts, my replace also rewrote #116's `Suites: 1672 checks`
+    line — a historical figure the note explicitly says stays as it is.
+    Reverted. The note names the distinction on every run and I still had to be
+    caught by reading the diff.
+
+    **WHAT THIS DOES NOT ESTABLISH**, unchanged from the pre-registration: n=1,
+    no p-value, order not rotated, and the app is a fixture I wrote rather than
+    a third party. Wall clock is not reported (#35/#41's ~47s/task drift floor).
+    The single largest component of the gap is an environment condition a
+    different browser profile would not have.
+
+    **Still open from the recording, each with its evidence:** no pager or
+    column-header link gets an href alternate, because at `brief` detail the
+    collector truncates long query strings to `?…` — so all four sort headers
+    and all three pager links report the same href and none is unique at record
+    time, which removes the disambiguation rung on precisely the links whose
+    name carries sort state (`Amount` → `Amount ↑`); every prior that makes a
+    check WITNESSED leaves a `dropped:` note on the step before it and nothing
+    connects the two for a reader; and the harness records at 1512px and replays
+    headless at 1280px, so **every** resolution failure carries #57's
+    viewport-width clause.
+
+    Suites: 1674 checks. New — FV10 (app data the flow READ is not a parameter;
+    FAILS pre-fix) and FV10b (the `<=` boundary control, passing in both arms).
 
 ## Debugging starting points
 
