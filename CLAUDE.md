@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1669 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1671 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1669 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1671 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -11228,7 +11228,7 @@ granted in the side panel is refused with the same message the agent gets.
     button), the guard holds. Reporting the first row as a regression would have
     been a measurement error, not a finding.
 
-    Suites: 1669 checks. New — CD1/CD1b/CD2/CD3 (the four fix assertions, all
+    Suites: 1671 checks. New — CD1/CD1b/CD2/CD3 (the four fix assertions, all
     FAILING on HEAD) and CD4–CD9 as the six controls, CD6 being the one that
     fails on the unguarded arm and CD9 the one that fails without the 2A line.
 117. **FIVE CHANGES LANDED IN THE NAME PATH AND REACHABILITY DID NOT MOVE —
@@ -12009,6 +12009,34 @@ granted in the side panel is refused with the same message the agent gets.
 
     Regression: Mind2Web byte-identical again at **177/186 recalled, 164/186
     exact**; suites 21/21 at **1,669**.
+
+    **AND ITS REACH IS NARROWER THAN THE TWO SIGHTINGS SUGGESTED — measured on
+    a real public page the same day it shipped.** Wikipedia's sortable tables
+    are among the most-used on the web, so they are the obvious live test.
+    Clicked the Employees header on *List of largest companies by revenue*: the
+    table sorted, and the row still printed no `(sort=…)`. Checked rather than
+    assumed — `th[aria-sort], th.headerSortUp` matched **one element, and on the
+    CLASS**: `<th ref_484> "Employees" class="headerSort headerSortUp"`.
+    **Wikipedia signals sort direction with a class and declares no
+    `aria-sort` at all**, even after sorting.
+    So the flag is right and prints nothing there, correctly, and the honest
+    summary is that `aria-sort` is **0 on 59 frozen sites and 0 on Wikipedia's
+    sorted table**. The two ComponentBench sightings are antd, which does
+    declare it. Reading `headerSortUp` would close the gap and is exactly the
+    class-name guess #27/#28 removed from every deciding path, so it is not
+    done. **Recorded because the value evidence for this flag is thinner than
+    #122 implied when it shipped.**
+
+    **Two other things fired correctly on that same click, live on a public
+    page.** The observe-to-act identity check caught the header changing under
+    us — `*** THIS ELEMENT CHANGED SINCE YOU READ IT: role "" -> "columnheader
+    button" ***`, which is MediaWiki's sort script initialising between the read
+    and the click — and said the action was still performed on the ref named,
+    rather than claiming to know which of a re-render, a live counter or a
+    swapped control it was. And the scoped readiness banner used the
+    attribute-kind split: `Minor DOM activity (3 @title, 2 @class, 1 @role
+    INSIDE THE SUBTREE YOU SCOPED TO) … but read the names above: @disabled,
+    @aria-expanded or @value moving means page STATE is changing.`
 
     **SRT1–SRT6, ablated by removing the two render lines and the two legend
     lines while LEAVING the entry fields**, so the arms differ only in whether
