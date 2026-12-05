@@ -806,6 +806,66 @@ def main() -> int:
           f"UNDOCUMENTED: {', '.join(_undoc)}" if _undoc
           else f"{len(_suites)} suites, all documented")
 
+    # ---- C49: THE PROBE INDEX IS GENERATED, SO IT CANNOT DRIFT. ------------
+    #
+    # 67 measurement probes live under tools/ and docs/README.md routed FIVE.
+    # A subagent told to measure something had no way to find the probe that
+    # already exists, so the cheapest outcome was a duplicate and the second
+    # cheapest was a duplicate that disagrees -- PRINCIPLES 17 at the level of
+    # the literature rather than the code.
+    #
+    # C28 does this for suites and C47 for papers, and both work by reading the
+    # FILESYSTEM rather than a restated list. A hand-written index of 67 rows
+    # would be stale within a day, so this one is generated and the check is
+    # that the file on disk equals what the generator prints RIGHT NOW.
+    _gen_ok, _gen_why = True, ""
+    try:
+        # DISTINCT NAMES, deliberately: this function carries its locals across
+        # 2,000 lines of checks, and the first version of this block reassigned
+        # `_spec` -- which C46, 1,200 lines below, still expects to be the
+        # mcp_server spec bound at the top. It failed with
+        # `module '_genprobe' has no attribute '_store_image'`, which names
+        # neither this check nor the collision. The suite caught it on the
+        # first run.
+        import importlib.util as _gpilu
+        _gpspec = _gpilu.spec_from_file_location(
+            "_genprobe", os.path.join(ROOT, "tools", "gen_probe_index.py"))
+        _gpmod = _gpilu.module_from_spec(_gpspec)
+        _gpspec.loader.exec_module(_gpmod)
+        _want = _gpmod.render()
+        _px = os.path.join(ROOT, "tools", "PROBES.md")
+        _have = (open(_px, encoding="utf-8").read() if os.path.exists(_px) else "")
+        if _have != _want:
+            _gen_ok = False
+            _hl, _wl = _have.splitlines(), _want.splitlines()
+            _diff = next((i for i in range(max(len(_hl), len(_wl)))
+                          if (_hl[i:i + 1] or [None]) != (_wl[i:i + 1] or [None])), 0)
+            _gen_why = ("stale — run `python tools/gen_probe_index.py --write`; "
+                        "first difference at line %d: on disk %r, generated %r"
+                        % (_diff + 1, (_hl[_diff:_diff + 1] or [""])[0][:60],
+                           (_wl[_diff:_diff + 1] or [""])[0][:60]))
+    except Exception as _e:
+        _gen_ok, _gen_why = False, "generator raised: %s" % _e
+    check("C49 tools/PROBES.md is what the generator produces from the filesystem",
+          _gen_ok, _gen_why or "in sync")
+
+    # CONTROL, and without it "the file happens to match" could be true of an
+    # EMPTY index of an empty directory. It is not: the generator must find the
+    # probes, and it must find the selftest column that PRINCIPLES 5 makes the
+    # load-bearing one.
+    try:
+        _rows = [l for l in open(os.path.join(ROOT, "tools", "PROBES.md"),
+                                 encoding="utf-8").read().splitlines()
+                 if l.startswith("| `") and l.endswith("|")]
+        _withst = [l for l in _rows if "| yes |" in l]
+        check("C49b CONTROL the index is non-empty and the selftest column "
+              "really varies",
+              len(_rows) >= 40 and 5 <= len(_withst) < len(_rows),
+              "%d probe rows, %d with a selftest" % (len(_rows), len(_withst)))
+    except Exception as _e:
+        check("C49b CONTROL the index is non-empty and the selftest column "
+              "really varies", False, str(_e))
+
     check("C47 docs/README.md routes to every paper in docs/research/",
           not _unrouted,
           f"UNROUTED: {', '.join(_unrouted)}" if _unrouted

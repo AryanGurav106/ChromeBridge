@@ -21,7 +21,7 @@ Two kinds of thing live here, and the difference matters:
   --------------------------------------------------
   delta       unit     PASS        3.3s  10/10
   ...
-  21 passed, 0 failed, 0 skipped of 21 suite(s); 1678 checks; 153s
+  21 passed, 0 failed, 0 skipped of 21 suite(s); 1680 checks; 153s
   ALL GREEN
 ```
 
@@ -75,7 +75,7 @@ and runs them against a fixture, so what is tested is the shipped code.
 | `ledger` | the drop ledger: every removed element carries a rule id |
 | `panel` | the side panel itself, rendered with `chrome.*` stubbed — the steering composer, its three delivery states, and that the card renders without throwing |
 | `pixels` | device-pixel to CSS-pixel screenshot normalisation at 1.0 / 1.25 / 2.0 |
-| `readiness` | the page-readiness probe (in-flight requests, `aria-busy`, progressbars) |
+| `readiness` | the page-readiness probe (in-flight requests, `aria-busy`, progressbars). **CPU-SENSITIVE — do not run it beside a heavy Playwright sweep.** R13 ("the same page, once finished, reports quiet") and R32 (which must SATURATE the mutation ring) both assert about timing, and under load a page has not finished painting or the ring flood has not wrapped by the time the probe reads. Measured 2026-12-05: 54/56 at load 3.9, 55/56 at 2.4, **56/56 idle**, with the code unchanged throughout. A failure in exactly those two is contention until proven otherwise — check `uptime` before chasing it |
 | `shadow` | open **and closed** shadow roots: collect, click and type through `window.__mmidReg` |
 | `submit` | the submit picker — the only function here that presses a button, answering only from what the document declares |
 | `widgets` | `widget_zoo.html` — combobox/popover/`aria-controls` shapes that broke live |

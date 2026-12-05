@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1678 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1680 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1678 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1680 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12413,6 +12413,83 @@ granted in the side panel is refused with the same message the agent gets.
 
     Suites: 1678 checks. New — D14 (the fix, FAILING pre-change) plus D14b/D14c/
     D14d, all three passing in both arms.
+
+126. **67 MEASUREMENT PROBES, AND THE LITERATURE ROUTED FIVE.** The standing
+    instruction for this project is that documentation should work as a
+    literature a subagent can carry forward. Suites have that (C28 fails on a
+    suite with no row in `tools/README.md`) and research papers have it (C47
+    fails on a paper `docs/README.md` does not route). **Probes had neither, and
+    the gap is the one that costs most**: a subagent told to measure something
+    had no way to find the probe that already exists, so the cheapest outcome
+    was a duplicate and the second cheapest was a duplicate that DISAGREES —
+    which is PRINCIPLES 17 at the level of the literature rather than the code,
+    and #111 records exactly that happening (`recordAtoms` shipped on a figure
+    computed by a probe using a different definition, 13.1% against a published
+    43.9%).
+
+    `tools/PROBES.md`, **generated** by `tools/gen_probe_index.py`. A
+    hand-written index of 67 rows would be stale within a day — this file has
+    watched its own check counts drift four times — so C49 regenerates it in
+    memory and fails when the file on disk differs, naming the first differing
+    line and both sides. Each description is the probe's **own first docstring
+    line**, so a probe and its index entry cannot say different things.
+
+    **THE `selftest` COLUMN IS THE LOAD-BEARING ONE, and it is a finding in
+    itself: 24 of 67 (36%).** PRINCIPLES 5 says a zero from a detector nobody
+    has seen fire asserts nothing, so **nearly two thirds of this project's
+    measurement surface reports numbers that have never been shown capable of
+    coming out differently.** That is not a claim that those numbers are wrong;
+    it is a statement of what is and is not demonstrated, and it is now visible
+    in one place instead of discoverable per-file.
+
+    **C49 was shown to fire on a single flipped cell**, reporting
+    `first difference at line 19: on disk '… | — | …', generated '… | yes | …'`.
+    C49b is the control that an EMPTY index of an empty directory would
+    otherwise satisfy it: the index must carry 40+ rows and the selftest column
+    must genuinely vary.
+
+    **AND MY OWN ADDITION BROKE A CHECK 1,200 LINES AWAY ON ITS FIRST RUN.**
+    `test_contracts.py` carries its locals across 2,000 lines, and my block
+    reassigned `_spec` — which C46 still expects to be the `mcp_server` spec
+    bound near the top. It failed with `module '_genprobe' has no attribute
+    '_store_image'`, a message naming neither the check nor the collision. The
+    suite caught it immediately; distinct names now, with the reason written at
+    the site.
+
+    **AND THE STAGE ARM RE-RUN ON THE CURRENT COLLECTOR, which was the one real
+    regression gap #125 left open.** #112 covered five interaction depths and
+    predates the fragment change; "works at any site at any stage" is exactly
+    that question. `audit_stage_generality.py --pool usable85 --stages 4`,
+    selftest shown firing on a planted loss first, 265 attempted / **252
+    usable**:
+
+    | stage | sites | controls | lost_core | lost_deep | lost_declared | no row |
+    |---|---|---|---|---|---|---|
+    | s0 | 252 | 34,043 | 0 | 0 | 0 | 0 |
+    | s1 | 154 | 17,357 | 0 | 0 | 0 | 0 |
+    | s2 | 84 | 9,665 | 0 | 0 | 0 | 0 |
+    | s3 | 53 | 6,098 | 0 | 0 | 0 | 0 |
+    | s4 | 40 | 4,899 | 0 | 0 | 0 | 0 |
+
+    Zero on every definition at every depth, and `probe_dirty` 0 throughout.
+    The funnel is real and stated rather than hidden: a site is carried forward
+    only while it keeps offering a DECLARED disclosure to open, so s4 is forty
+    sites, not 252.
+
+    **THE READINESS SUITE IS CPU-SENSITIVE AND THAT NEARLY READ AS A
+    REGRESSION.** Running the full suite beside that sweep gave `FAILED:
+    readiness` — R13 (*the same page, once finished, reports quiet*) and R32
+    (which must SATURATE the mutation ring) both assert about timing, and under
+    load the page has not finished painting and the flood has not wrapped.
+    Measured with the code unchanged: **54/56 at load 3.9, 55/56 at 2.4, 56/56
+    idle.** Two things exonerated it before any of that was concluded — the
+    full suite had already been ALL GREEN at 1678 *with the fragment change
+    in*, and everything added since is test- and doc-side only. Written into
+    `tools/README.md` beside the suite, because the next person to see those
+    two fail should check `uptime` before chasing code.
+
+    Suites: 1680 checks. New — C49 (the index is what the filesystem produces,
+    shown firing on a planted stale cell) and C49b (the non-empty control).
 
 ## Debugging starting points
 
