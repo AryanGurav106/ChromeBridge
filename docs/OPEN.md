@@ -1609,7 +1609,35 @@ so "act on that ref" cannot reach it; and a second false `NO EFFECT` class the
 #120 ARIA widening does not cover — a rating label whose state lives on a
 `visuallyHidden` radio SIBLING, where nothing textual moves either.
 
-### 20. The Claude-in-Chrome arm cannot run — DEREGISTRATION CLEARED, a NEW block `BLOCKED ON THE USER`
+### 20. The Claude-in-Chrome arm — THE BLOCK WAS STALE AND THE ARM HAS NOW RUN `PARTLY CLOSED`
+
+> **RETRACTED 2026-12-05, by running it.** Everything below says that extension
+> "cannot reach `http://localhost:8787`" and that its `navigate` reports success
+> while every page-touching tool then fails with `Frame with ID 0 is showing
+> error page`. **That is no longer true, and nobody re-ran it for two weeks.**
+> Tested today: it navigates to the fixture and `read_page` returns four
+> controls with the right title. The limitation was carried forward from a
+> single 2026-11-19 measurement — the failure #25 and #67 both name — and the
+> whole of Outcome 2 was deferred on it.
+>
+> **The arm ran: `tools/bench_turns/eval16/CLOSEOUT.md`.** It is a capability
+> demonstration, not a benchmark, and it says so: both arms drive the user's
+> real Chrome profile, so a session cookie set by one is visible to the other
+> and any call count including a login is confounded. What IS attributable
+> happened on one tab within one minute — **both arms hit limitation #12 on the
+> same form, ours named the cause and fell back to the untrusted pointer path
+> in one call, theirs lost two batches to a raw Chrome error naming neither tab
+> nor cause and needed a new tab**, because it has no untrusted fallback and
+> the refusal is tab-wide (keyboard was blocked too, which is #12's own
+> prediction).
+>
+> **What is still open is narrower: a PUBLIC-SITE comparison.** Wikipedia was
+> refused by our gate during that run, which is the consent model working as
+> designed, and the grant is the user's to give. The localhost half is done.
+
+#### The original entry, kept because its four ruled-out causes are still the record
+
+### 20. The Claude-in-Chrome arm cannot run — DEREGISTRATION CLEARED, a NEW block
 
 > **UPDATE 2026-11-19: the deregistration is GONE.** After the user's reload,
 > `list_connected_browsers` returns a live browser and `tabs_context_mcp`
