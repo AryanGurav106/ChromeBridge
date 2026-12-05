@@ -17500,7 +17500,17 @@ async function handleOp({ id, op, params }) {
             if (!errors.length && busyEffect(after)) {
               const btnNow = after.btnTxt === null ? "(button unmounted)"
                 : `"${after.btnTxt}"${after.btnBusy ? " (disabled)" : ""}`;
-              msg = `submit ACCEPTED — async operation in progress: the submit button changed from "${before.btnTxt}" to ${btnNow} after the click. The page is processing (server round-trip); the modal may close on its own. WAIT a few seconds, then re-observe with read_page. Do NOT click submit again.`;
+              // ...AND DO NOT NAME A MECHANISM THAT IS NOT ON THE PAGE.
+              // This said "the modal may close on its own" unconditionally. A
+              // live agent met it on a PLAIN PAGE FORM with no dialog anywhere
+              // and wrote: "The message guessed at a mechanism that wasn't
+              // present; had I obeyed it literally I'd have burned a call
+              // waiting." That is #33's rule -- state the fact, never assert a
+              // cause the tool has not checked -- and the fact was already in
+              // hand two snapshots up, because `before.dialogs` counts them.
+              const _mayClose = before.dialogs
+                ? " the modal may close on its own;" : "";
+              msg = `submit ACCEPTED — async operation in progress: the submit button changed from "${before.btnTxt}" to ${btnNow} after the click. The page is processing (server round-trip);${_mayClose} WAIT a few seconds, then re-observe with read_page. Do NOT click submit again.`;
               out.submit_in_flight = true;
               dbg(`submit in-flight: btn "${before.btnTxt}" -> ${btnNow}`);
             } else {

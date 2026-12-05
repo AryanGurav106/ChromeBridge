@@ -866,6 +866,70 @@ def main() -> int:
         check("C49b CONTROL the index is non-empty and the selftest column "
               "really varies", False, str(_e))
 
+    # ---- C50: A MESSAGE MAY ONLY NAME A MODAL IF IT CHECKED FOR ONE. ------
+    #
+    # `fill_form`'s in-flight branch said "the modal may close on its own"
+    # UNCONDITIONALLY. A live agent met it on a plain page form with no dialog
+    # anywhere and wrote: "The message guessed at a mechanism that wasn't
+    # present; had I obeyed it literally I'd have burned a call waiting."
+    # #33's rule, and the fact was already in hand -- `before.dialogs` counts
+    # them two snapshots up.
+    #
+    # KEYED ON THE PROPERTY, NOT THE WORDING. #95 records a check that tracked
+    # a phrase and went vacuous when the phrase was renamed, so this does not
+    # look for "modal may close": it says that if this branch TALKS about a
+    # modal or a dialog at all, it must also CONSULT the dialog count. Reword
+    # the sentence however you like; you may not claim a modal you did not
+    # look for.
+    _bgsrc = open(os.path.join(ROOT, "extension", "background.js"),
+                  encoding="utf-8").read()
+    _i = _bgsrc.find("submit ACCEPTED")
+    if _i < 0:
+        check("C50 fill_form's in-flight message only names a modal if it "
+              "counted one", False, "the 'submit ACCEPTED' branch is gone — "
+              "if it was renamed, re-point this check at it")
+    else:
+        # THE WINDOW HAS TO BE TIGHT OR THE CHECK IS VACUOUS, and my first
+        # version was: a 900-character lookback swept in `dialogSelector` and
+        # `dialogs: _deep(sel).length` from unrelated code, so "consults the
+        # dialog count" was satisfied by neighbours and the check PASSED
+        # against the ablated, unconditional message. Caught by ablating it.
+        #
+        # The window is now the message statement ITSELF plus the two lines
+        # above it, which is where a guard variable for it has to live.
+        _st = _i
+        for _ in range(3):
+            _st = _bgsrc.rfind("\n", 0, _st)
+            if _st < 0:
+                _st = 0
+                break
+        _branch = _bgsrc[_st: _bgsrc.find(";", _i) + 1]
+        # ...AND COMMENTS DO NOT COUNT. The second vacuous version read the
+        # explanatory comment I had just written ABOVE the guard, which of
+        # course names `before.dialogs`, so the check was quoting its own
+        # documentation back at itself and passed the ablation again. Strip
+        # line comments before asking what the CODE consults.
+        _branch = "\n".join(
+            l.split("//", 1)[0] for l in _branch.splitlines())
+        _talks = ("modal" in _branch.lower()) or ("dialog" in _branch.lower())
+        _looks = "dialogs" in _branch
+        check("C50 fill_form's in-flight message only names a modal if it "
+              "counted one",
+              (not _talks) or _looks,
+              ("mentions a modal/dialog without consulting `dialogs`"
+               if _talks and not _looks
+               else ("talks=%s, consults dialogs=%s" % (_talks, _looks))))
+        # CONTROL: the rule can FAIL. Without this, a branch that mentions
+        # neither would satisfy C50 forever and the check would assert nothing.
+        _planted = _branch.replace("before.dialogs", "1") \
+            if "before.dialogs" in _branch else _branch + " modal "
+        _pt = ("modal" in _planted.lower()) or ("dialog" in _planted.lower())
+        _pl = "dialogs" in _planted
+        check("C50b CONTROL the rule fires on a branch that names a modal "
+              "without counting one",
+              _pt and not _pl,
+              "planted: talks=%s consults=%s" % (_pt, _pl))
+
     check("C47 docs/README.md routes to every paper in docs/research/",
           not _unrouted,
           f"UNROUTED: {', '.join(_unrouted)}" if _unrouted

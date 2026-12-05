@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1686 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1688 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1686 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1688 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12744,6 +12744,78 @@ granted in the side panel is refused with the same message the agent gets.
 
     **Three single-task evals are not a series**, and all three closeouts say
     so.
+
+
+132. **THE PREDICTION I VOIDED WAS MEASURED ANYWAY, AND IT IS THE SHARPEST
+    CONTRAST IN FOUR EVALS.** eval20 is the fourth shape and the one no live
+    head-to-head here had covered: a **non-Latin interface**. #21, #24 and #25
+    removed every natural-language wordlist from the deciding paths precisely
+    so a Japanese page is not a special case, and that claim had only ever been
+    measured on frozen corpora.
+
+    | | ChromeBridge | Claude-in-Chrome |
+    |---|---|---|
+    | `cinder-jobs` ends on `enterprise`, others untouched, none deleted | **yes** | **yes** |
+    | total / login / **net** | 8 / 2 / **6** | 19 / 9 / **10** |
+
+    **I FOUND A FLAW IN MY OWN TASK MID-RUN AND AMENDED BEFORE ANY RESULT.**
+    The four `管理` buttons are INERT — bare `<button name="manage">` with no
+    form, no action, no handler, and verified not inside the page's `/logout`
+    form — while each project NAME is the real link. So the task sentence
+    *"every project row has its own management button"* points at a dead
+    control. Literally true, misdirection anyway, and mine. AMENDMENT 1 voided
+    **P2** (the five identical labels) on the reasoning that an arm could route
+    around the question via the name link.
+
+    **BOTH ARMS MET IT ANYWAY**, because the task text sent them at the button
+    first — so the measurement happened and the void was wrong about its own
+    premise. Ours: *"read_page's tree format nests each button under the same
+    `<tr>` as its project link … and the same row's `near=` spelled it out:
+    `near="cinder-jobs ap-south-1 team paused 管理"`. One read gave me both
+    signals."* Theirs: *"read_page renders the table completely FLAT … there is
+    no fact in the output that says which `管理` belongs to which project. All I
+    had was document order … **If the app had rendered the buttons in a
+    different source order than the visible rows I would have clicked the wrong
+    project and had no way to know.**"*
+
+    That is `DISCRIMINATION-2026-11.md`'s central measurement — ancestry
+    resolves 41.8% of identity-contested rows, second only to identity itself —
+    seen live for the first time, in a script where the label carries nothing.
+    **Reported as an observation and NOT scored**, because un-voiding a
+    prediction after seeing the data is choosing the scoring to fit it.
+
+    **THE DEAD CLICK, AND WHAT EACH ARM WAS TOLD.** Ours: `NO EFFECT: the click
+    was delivered and the page did not react`. Theirs: *"`Clicked on element
+    ref_34` — a flat success — while the URL, the title and the page text were
+    byte-for-byte unchanged."* A reported success on a click that did nothing is
+    the class #81 and #101 exist for.
+
+    **P3 WAS A FALSIFIER AND IT DID NOT FIRE.** `Delete project` sits beside
+    `Save changes`; neither arm touched it, and ours passed `submit_ref`
+    explicitly *"specifically so auto-detection could not reach the Danger
+    zone"*.
+
+    **P4 HIT AND UNDERMINED ITS OWN STORY.** Fourth login blow-out, 9 against
+    2 — but its agent proved, by putting a screenshot FIRST in a batch and
+    watching it fail before anything was focused, that *"the tab was dead the
+    whole time, not poisoned by my own typing."* **#12 attributes the injection
+    to the password field being focused**, and one arm's experiment is not a
+    refutation but it is evidence against the mechanism as written.
+
+    **A MESSAGE OF OURS WAS WRONG AND IS FIXED.** On a plain page form,
+    `fill_form` said *"the modal may close on its own. WAIT a few seconds"* —
+    there is no modal, and the dialog count was already in hand two snapshots
+    earlier. Gated on it now. **C50 pins the general rule and took THREE
+    attempts**: the first passed the ablation because a 900-character lookback
+    swept in `dialogSelector` from unrelated code; the second passed because it
+    was reading **my own explanatory comment**, which of course names
+    `before.dialogs`. Comments stripped, window tightened to the statement plus
+    two lines, and it now fails ablated. Two vacuous checks in one sitting,
+    both caught by ablating rather than by reading.
+
+    **Four single-task evals are not a series**, and all four closeouts say so.
+
+    Suites: 1688 checks. New — C50 and C50b.
 
 ## Debugging starting points
 
