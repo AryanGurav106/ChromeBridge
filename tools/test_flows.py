@@ -1218,6 +1218,62 @@ async def record_and_replay():
           asked and set(asked) == {"beta-svc"},
           f"search_page called with {asked}")
 
+    # ---- FD27: A CONTROL WAS PRESSED THAT THE STEP ASSERTS NOTHING ABOUT ---
+    #
+    # `fill_form(submit=True)` with no `submit_ref` lets the submit AUTO-DETECT,
+    # which is #24's rule and is CORRECT -- the picker answers from
+    # `type="submit"`, so a relabelled button is still the declared submit and
+    # the replay presses it. What was wrong is that the recording said nothing
+    # about the reduced assertion surface.
+    #
+    # Found live: a ten-step flow recorded that way PASSED 10/10 under
+    # `--chaos rename`, which relabels the login button, while
+    # `acme-create-project` -- recorded with an explicit `submit_ref` -- fails
+    # at step 1 under the same flag. Measured before the rule was written: with
+    # `submit_ref` the step carries targets ['fields.0', 'submit_ref'], with
+    # bare `submit: true` it carries ['fields.0'] -- the same shape as a step
+    # that pressed nothing at all.
+    _fdents = [E(70, "input", type_="text", name="Work email",
+                 editable=True, clickable=False),
+               E(71, "button", name="Sign in", type_="submit")]
+
+    async def _fd27(inp):
+        b = FakeBridge(list(_fdents))
+        rc = Recorder("fd27", b.entries_fn)
+        t = await rc.before("fill_form", inp)
+        rc.after("fill_form", inp, "Filled 1/1 and submitted", t)
+        f, rep = rc.compile()
+        return f.steps[0], rep
+
+    _st_bare, _rp_bare = await _fd27(
+        {"fields": [{"ref": "ref_70", "value": "a@b.c"}], "submit": True, "tabId": 1})
+    check("FD27 a step that submitted by AUTO-DETECT says it asserts nothing "
+          "about the control it pressed",
+          _rp_bare.get("submit_unasserted") == [0]
+          and any(str(r).startswith("submit-unasserted:") for r in (_st_bare.review or [])),
+          f"submit_unasserted={_rp_bare.get('submit_unasserted')} "
+          f"review={[str(r)[:28] for r in (_st_bare.review or [])]}")
+
+    # THE TWO CONTROLS, and the first one caught a real bug in the rule: by
+    # compile time a ref has been rewritten into a descriptor and REMOVED from
+    # `input`, so keying on `input.submit_ref` flagged the explicit arm too.
+    _st_ref, _rp_ref = await _fd27(
+        {"fields": [{"ref": "ref_70", "value": "a@b.c"}], "submit": True,
+         "submit_ref": "ref_71", "tabId": 1})
+    check("FD27b CONTROL an EXPLICIT submit_ref is asserted, so it is not "
+          "flagged",
+          _rp_ref.get("submit_unasserted") == []
+          and "submit_ref" in (_st_ref.targets or {}),
+          f"submit_unasserted={_rp_ref.get('submit_unasserted')} "
+          f"targets={sorted((_st_ref.targets or {}).keys())}")
+
+    _st_no, _rp_no = await _fd27(
+        {"fields": [{"ref": "ref_70", "value": "a@b.c"}], "tabId": 1})
+    check("FD27c CONTROL a step that pressed NOTHING is not flagged — the rule "
+          "is about an unasserted press, not about a missing ref",
+          _rp_no.get("submit_unasserted") == [],
+          f"submit_unasserted={_rp_no.get('submit_unasserted')}")
+
     # ---- FV10: APP DATA THE FLOW *READ* IS NOT A PARAMETER. --------------
     #
     # `_paramize` matched on bare string equality with no notion of WHEN a

@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1680 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1683 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1680 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1683 checks, ~153s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12490,6 +12490,39 @@ granted in the side panel is refused with the same message the agent gets.
 
     Suites: 1680 checks. New — C49 (the index is what the filesystem produces,
     shown firing on a planted stale cell) and C49b (the non-empty control).
+
+
+127. **A FLOW PRESSED A CONTROL IT ASSERTED NOTHING ABOUT, AND SAID NOTHING.**
+    #124's recording agent found it and I recorded it as a finding without
+    fixing it: `fill_form(submit=True)` with no `submit_ref` lets the submit
+    AUTO-DETECT, so `--chaos rename` — which relabels the login button —
+    **PASSED that ten-step flow 10/10**, while `acme-create-project`, recorded
+    with an explicit `submit_ref`, fails at step 1 under the same flag.
+
+    **The behaviour is CORRECT and the silence was not.** #24's picker answers
+    from `type="submit"` or HTML's implicit submit, never from a label, so a
+    relabelled button is still the declared submit and the replay presses it —
+    that is the rule working. What was wrong is that nothing told the person
+    reading the recording that this step's assertion surface is smaller.
+    Reproduced before writing anything: with `submit_ref` the step carries
+    targets `['fields.0', 'submit_ref']`; with bare `submit: true` it carries
+    `['fields.0']` — **the same shape as a step that pressed nothing at all.**
+
+    A review line, never a refusal, beside `no-effect`, `opaque-input` and
+    `opens-new-tab` — auto-detect is a legitimate choice (it is what survives a
+    relabel) and the recorder does not get to overrule the person who drove it.
+
+    **MY FIRST VERSION FLAGGED THE EXPLICIT ARM TOO**, because by compile time a
+    ref has been rewritten into a descriptor and REMOVED from `input`, so
+    `input.submit_ref` is absent in BOTH arms. Caught by running all three arms
+    rather than only the one the rule was written for; it keys on the TARGET now.
+
+    Ablation: FD27 fails with the condition forced false, showing the silent
+    state (`submit_unasserted=[] review=[]`), while FD27b (an explicit
+    `submit_ref` is not flagged) and FD27c (a step that pressed nothing is not
+    flagged) pass in BOTH arms. 15/15 recorded flows still replay.
+
+    Suites: 1683 checks. New — FD27 plus its two controls.
 
 ## Debugging starting points
 

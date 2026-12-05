@@ -1072,11 +1072,12 @@ class Recorder:
                         f'collector does not consider actionable, so this step will '
                         f'fail to resolve at replay')
 
-        # THREE THINGS THE CALL ITSELF DECLARED, each said at the one moment it
+        # FOUR THINGS THE CALL ITSELF DECLARED, each said at the one moment it
         # is cheap to act on: the agent is still driving.
         _dead: list = []
         _blank: list = []
         _opaque: list = []
+        _unasserted: list = []
         for _n, (_ix, _st) in enumerate(zip(action_ix, kept)):
             _r = live[_ix]
 
@@ -1111,6 +1112,45 @@ class Recorder:
                 if _k in (_st.input or {}):
                     _opaque.append((_n, _k))
                     _st.review.append(f'opaque-input: {_k} is {_why}')
+
+            # (d) A CONTROL WAS PRESSED THAT THIS STEP RECORDED NOTHING ABOUT.
+            #     `fill_form(submit=True)` with no `submit_ref` lets the submit
+            #     AUTO-DETECT, which is correct and is #24's rule -- the picker
+            #     answers from `type="submit"` or HTML's implicit submit, never
+            #     from a label -- so a relabelled button is still the declared
+            #     submit and the replay presses it. What is wrong is that the
+            #     recording says nothing about the reduced assertion surface.
+            #
+            #     Found live: a ten-step flow recorded this way, and `--chaos
+            #     rename` (which relabels the login button) PASSED it 10/10,
+            #     while `acme-create-project`, recorded with an explicit
+            #     `submit_ref`, fails at step 1 under the same flag. Measured
+            #     here before the rule was written: with `submit_ref` the step
+            #     carries targets `['fields.0', 'submit_ref']`, with bare
+            #     `submit: true` it carries `['fields.0']` -- the same shape as
+            #     a step that pressed nothing at all.
+            #
+            #     A REVIEW LINE, NEVER A REFUSAL, and gated on the step really
+            #     having submitted: auto-detect is a legitimate choice (it is
+            #     what survives a relabel), and the recorder does not get to
+            #     overrule the person who drove it. Keyed on the step's own
+            #     DECLARED input rather than on a list of tool names.
+            #     THE TEST IS THE TARGET, NOT THE INPUT. By compile time a ref
+            #     has been rewritten into a descriptor and removed from
+            #     `input`, so `input.submit_ref` is absent in BOTH arms and the
+            #     first version of this rule flagged the explicit one too.
+            #     Caught by running all three arms rather than the one the rule
+            #     was written for.
+            _in = _st.input or {}
+            if _in.get("submit") and "submit_ref" not in (_st.targets or {}):
+                _unasserted.append(_n)
+                _st.review.append(
+                    'submit-unasserted: this step SUBMITTED by auto-detect, so '
+                    'it recorded no descriptor for the control it pressed. The '
+                    'replay re-picks that control from the document each run, '
+                    'which is what makes it survive a relabel — and it also '
+                    'means a change to that control is not something this step '
+                    'can catch. Pass submit_ref to assert which control it is')
 
             # (c) A LINK THAT OPENS A TAB THIS FLOW CANNOT FOLLOW. `newTab` is
             #     `target="_blank"` read off the element, so it is declared
@@ -1193,6 +1233,7 @@ class Recorder:
             "no_effect": _dead,
             "opaque_inputs": _opaque,
             "opens_new_tab": sorted(set(_blank)),
+            "submit_unasserted": sorted(set(_unasserted)),
             "off_tab": off_tab,
             "notes": self.notes,
         }
