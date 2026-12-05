@@ -10434,7 +10434,26 @@ function _collectInteractivePage(structured, scopeMmid, detail, ledger, geometry
       // counter — and a two-load stability check does not catch it.
       recordAtoms: (() => {
         try {
-          let r = el.closest && el.closest('tr,li,dl,article,figure,fieldset');
+          // ARIA'S HALF OF THE SAME LIST. This had HTML's record elements and
+          // not their ARIA equivalents, so the SAME table with the SAME data
+          // and the SAME tie behaved differently by markup: measured at 0 of 2
+          // unwitnessed for a `<tr>` grid against 2 of 2 for a `div[role=row]`
+          // one. That is the enterprise grid shape — every data-grid library
+          // builds rows from divs — and a target with no witness falls to a
+          // bare ordinal, which #72 measured at 94.4% WRONG under a re-sort
+          // with 0% refusals. A role is a declaration, so this adds no
+          // heuristic; it finishes a list that only had one of its two halves.
+          //
+          // DELIBERATELY NOT widened in `_obsSig`'s two copies of this
+          // selector: that is the observe->act guard and it decides whether an
+          // action is refused, so it needs its own both-halves measurement
+          // (#41/#44) rather than riding along on this one.
+          //
+          // `recordAtoms` is read by core/flows/descriptor.py and nothing else
+          // — verified, not assumed — so this costs the listing exactly zero.
+          let r = el.closest && el.closest(
+            'tr,li,dl,article,figure,fieldset,'
+            + '[role="row"],[role="listitem"],[role="article"]');
           if (!r || r === el) return null;
           const out = [];
           const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);

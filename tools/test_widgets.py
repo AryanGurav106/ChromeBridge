@@ -4293,6 +4293,52 @@ async def main():
               bool(_lone) and "INV-1001" in _lone, f"{_lone!r}")
         await ra.close()
 
+        # ---- RA7/RA7b: ARIA'S HALF OF THE RECORD LIST ------------------------
+        # The record selector had HTML's elements and not their ARIA equivalents,
+        # so the SAME grid with the SAME data and the SAME tie behaved
+        # differently by markup: a `<tr>` row yielded a witness and a
+        # `div[role=row]` row yielded none. That is the enterprise grid shape --
+        # every data-grid library builds rows from divs -- and a target with no
+        # witness falls to a bare ordinal, which #72 measured at 94.4% WRONG
+        # under a re-sort with 0% refusals. The control is the <tr> half, which
+        # passes in both arms: without it "give everything a witness" would
+        # satisfy the assertion.
+        rr = await browser.new_page(viewport={"width": 1000, "height": 800})
+        await rr.add_init_script(path=str(ROOT / "extension" / "listener_tag.js"))
+        await rr.goto("about:blank")
+        await rr.set_content(
+            "<!doctype html><meta charset=utf-8><body style='margin:0'>"
+            "<table><tbody>"
+            "<tr><td>INV-1001</td><td>Acme Ltd</td>"
+            "<td><button onclick='void 0'>Delete</button></td></tr>"
+            "<tr><td>INV-1002</td><td>Initech</td>"
+            "<td><button onclick='void 0'>Delete</button></td></tr>"
+            "</tbody></table>"
+            "<div role=table>"
+            "<div role=row><span role=cell>INV-2001</span><span role=cell>Stark</span>"
+            "<span role=cell><button onclick='void 0'>Delete</button></span></div>"
+            "<div role=row><span role=cell>INV-2002</span><span role=cell>Wayne</span>"
+            "<span role=cell><button onclick='void 0'>Delete</button></span></div>"
+            "</div></body>")
+        await rr.wait_for_timeout(150)
+        _rre = await rr.evaluate(
+            "(function(){ " + COLLECT
+            + "; return _collectInteractivePage(true,null,'compact',false,false,'tree'); })()")
+        _dels = [e for e in _rre
+                 if (e.get("label") or e.get("name") or "") == "Delete"]
+        _aria = [e for e in _dels
+                 if any("INV-2" in a for a in (e.get("recordAtoms") or []))]
+        _html = [e for e in _dels
+                 if any("INV-1" in a for a in (e.get("recordAtoms") or []))]
+        check("RA7 a row-action button in a div[role=row] grid gets a record "
+              "witness, as the identical <tr> grid already did",
+              len(_aria) == 2,
+              f"aria rows witnessed={len(_aria)} of 2; "
+              f"atoms={[e.get('recordAtoms') for e in _dels]}")
+        check("RA7b CONTROL: the <tr> half is unchanged",
+              len(_html) == 2, f"tr rows witnessed={len(_html)} of 2")
+        await rr.close()
+
         # ---- CD1-CD9: ACCNAME 2F TAKES EACH CHILD'S *NAME*; `_contentName` TAKES ITS
         # *TEXT*. They are the same string for almost all markup, and come apart when a
         # child's identity is an ATTRIBUTE and it renders no text -- an icon. #34 recorded
