@@ -12046,6 +12046,94 @@ granted in the side panel is refused with the same message the agent gets.
     everything" would satisfy the other four and the notation would mean nothing.
 
 
+123. **THE LAST RESIDUE DID NOT EXIST, AND REPRODUCING IT FOUND THE OPPOSITE
+    DEFECT — which is then absent from 39 real sites.** Item 23's final open
+    line read: *a control that only exists while hovered has a zero-width box,
+    so "act on that ref" cannot reach it.* That presumes the control is
+    COLLECTED (so a ref exists) and that its box is zero. Driven through the
+    real collector and the real action path, the four ways a page hides a hover
+    rail:
+
+    | pattern | collected? | box | acting on the ref |
+    |---|---|---|---|
+    | `display:none` until hover | **no** | — | there is no ref |
+    | `visibility:hidden` until hover | **no** | — | there is no ref |
+    | zero-size on the control itself | **no** | — | there is no ref |
+    | `opacity:0` until hover | yes | 72x21 | **PROCEEDS, and works** |
+
+    **In no case does the stated symptom occur.** Three patterns produce no row
+    at all — the page not rendering the control, one of the ten permitted delete
+    reasons, and correct, since an element nobody can see or click is not a
+    control right now. The fourth is listed and clickable. So the real hover
+    class is a DISCOVERABILITY question rather than an actionability one, and
+    its recovery is measured rather than assumed: **#94's hover probe revealed
+    528 controls across 38 of 115 live sites** by hovering and re-reading, with
+    0 identities lost. **Third residue in that item to be stated from reading
+    and refuted by a reproduction**, after `find`'s provenance markers (already
+    carried) and the data-table `near=` severity (corrected downwards by a
+    5-row re-run).
+
+    **WHAT THE REPRODUCTION FOUND INSTEAD IS WORSE, AND MY FIRST FIXTURE WAS
+    THE THING THAT FOUND IT.** The fixture I built to reproduce the residue did
+    not reproduce it — `.rail{width:0;height:0;overflow:hidden}` leaves the
+    BUTTON inside with its own 72x21 box. So `checkVisibility()` says visible,
+    the collector lists it, `_rectForPage` reports `visible:true blockedBy:''`
+    — and `elementsFromPoint` at the coordinate about to be dispatched at
+    returns `[td, table, body, html]`. The button is not painted there. **The
+    trusted click lands on the clipping ancestor and the tool reports success**,
+    which is the #10/#11/#12 family with a new cause. The occlusion pre-flight
+    cannot catch it by construction: it breaks CLEAR on the first stack entry
+    that is an ancestor of the target, which is right for the ordinary case (you
+    are painted over your own ancestor) and wrong here (that ancestor is what
+    clipped you out).
+
+    **DON'T BUILD, on the number.** `tools/audit_clipped_click.py`, selftest
+    shown firing first and shown to DISCRIMINATE: the clipped control is caught
+    in both arms while a control deep in an `overflow:auto` scroller is caught
+    only WITHOUT `scrollIntoView` — fix #11's scroll rescues it, which is what
+    the real action path does. 39 frozen sites, 11,463 controls, both arms from
+    ONE page load (#19):
+
+    | | reached | blocked | ancestor-hit | **clipped** |
+    |---|---|---|---|---|
+    | no-scroll | 34.4% | 2.5% | 1.3% | 5 (0.04%) |
+    | **scrolled — what the action path does** | 80.6% | 5.7% | **8.31%** | **0 (0 of 39 sites)** |
+
+    **The broad formulation is the one that looks right and is unshippable.**
+    *The target is absent from its own hit stack* fires on **8.31% of all
+    controls and 55.6% on one site**, and nearly every example is an `<svg>`
+    inside its own `<button>` — where the ancestor being hit-tested is the
+    normal case the shipped `rel(t, el)` break already calls clear. That is
+    #30's 98%-flagging mistake at a slightly smaller scale, and refusing those
+    would make real clicks fail. Narrowed to the geometric fact the fixture
+    reproduces — an ancestor with `overflow != visible` whose box does not
+    INTERSECT the target's — the population is **zero**.
+
+    **AND THE FIRST NARROWED NUMBER WAS 6 AND WAS ALSO WRONG.** All six were one
+    site with `clipper=body overflow:auto 1280x1600`: the DOCUMENT SCROLLER,
+    whose box is the viewport, so everything below the fold fails to intersect
+    it. That is being off-screen, which `scrollIntoView` answers. Excluding
+    `<body>`/`<html>` takes it to 0 — and printing the examples beside the count
+    is the only reason either wrong number was caught, which is why this probe
+    refuses to report a count without them.
+
+    The corpus holds GitHub, which produced zero, so **the row-rail idiom the
+    fixture is built from is not how GitHub builds its rails** — stated because
+    it is the one thing a reader would otherwise assume from the fixture. What
+    would reopen this is a live sighting, not another detector.
+
+    **No code changed**, which is what a don't-build should look like: `21/21,
+    1,672 checks, ALL GREEN` with the drift note silent, and the only diff is
+    the doc plus the probe. No suite check was added either — a standing check
+    for a design nobody shipped is the noise #111 records as actively harmful.
+
+    **Item 23's residue list is now empty, and it had gone stale under me.** The
+    sentence I was replacing named the rating-label `NO EFFECT` class as
+    remaining, three paragraphs below the paragraph recording it FIXED and
+    pinned by W20f — and I carried that forward one edit before catching it.
+    #23's own rule: a stale open-items list is worse than none, because it sends
+    the next reader to re-derive something already done.
+
 ## Debugging starting points
 
 | Symptom | Where to look |
@@ -12085,6 +12173,7 @@ granted in the side panel is refused with the same message the agent gets.
 | `form_input` says the write did NOT land | It compared the readback to what you sent and they disagree. Rich editors keep a read-only mirror textarea; use `computer` (click, ctrl+a, type). This replaced a false "Success" |
 | The listing is indented / rows are grouped under `main`, `nav`, `form` | By design since #27 — `format` defaults to `"tree"`. Pass `read_page(format="flat")` for the older one-row-per-control listing |
 | A repeated record prints as `N× …, identical siblings — one line per POSITION` | That IS the record: `#1`/`#2`/`#3` are its fields, in document order, every member keeping its own ref |
+| A control that appears when you hover a row is absent from the listing | Working as designed, and MEASURED in #123: `display:none`, `visibility:hidden` and a zero-size control are all correctly NOT collected — the page is not rendering them, which is one of the ten permitted delete reasons. There is no ref, so this is a discoverability gap rather than a "cannot act on the ref" one. The recovery is measured, not assumed: `computer(action="hover", ref=<the row>)` then re-read, which #94's probe used to reveal 528 controls across 38 of 115 live sites with 0 identities lost. An `opacity:0` rail is listed and clicks fine |
 | Rows have no `box(...)` any more | By design since #26 — geometry is opt-in. Pass `read_page(geometry=true)`. Spatial STATE (`(below-fold)`, `(off to the side)`, `(occluded/blocked)`) still prints unconditionally |
 | A scoped read returns below-fold rows but the unscoped one does not | By design since #26 — `ref_id` scoping is not viewport-limited, the whole-page listing is. The off-viewport hint names the region refs to scope to |
 | An icon control shows as a bare `svg` row with no name | Fixed in #67 — an `<svg>`'s DIRECT `<title>` child is its accessible name per SVG2, and only `synthLabel` was reading it (a/button/strong-role/in-modal/disabled only), so a bare wired svg existed with no identity. If it recurs, check the `<title>` is a DIRECT child: one deeper describes that sub-element and is deliberately not hoisted (SV1b). An svg `<title>` is still absent from `get_page_text`/`search_page` — it is a name, not rendered text |

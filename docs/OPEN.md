@@ -1542,8 +1542,15 @@ are one fix.
 > than the last recorded run: 270 usable live sites, 77,739 entries, 0 lost on
 > all three definitions.
 >
-> **The residue below is kept as written**, because the three items at the end
-> were never closed and one of them was sharpened rather than fixed.
+> **The residue list at the end is now EMPTY too, and each of its three items
+> ended differently:** one was RETRACTED by running it (the `find` provenance
+> claim — the markers were already carried), one was FIXED (the rating label's
+> state, via `HTMLLabelElement.control`), and the last was RETRACTED and
+> replaced by a measured DON'T BUILD (the hover-only control — the stated
+> mechanism does not exist, and the real shape the reproduction found is absent
+> from 39 frozen sites while the only broad detector for it would refuse 8.31%
+> of every listing). Two of the three were stated from reading and refuted by a
+> reproduction, which is this item's own lesson more than any of its fixes.
 
 ### 23. Four declarations the listing does not print, found by 12 live episodes — the original entry, kept
 
@@ -1641,10 +1648,75 @@ which input a label means. Measured in both directions: the rating label goes
 still does. W20f fails against the pre-fix snapshot with `st '' -> ''` — no
 state read at all — and W20c, the inert-button control, passes in both arms.
 
-The one that remains: a control that only exists while hovered has a zero-width box,
-so "act on that ref" cannot reach it; and a second false `NO EFFECT` class the
-#120 ARIA widening does not cover — a rating label whose state lives on a
-`visuallyHidden` radio SIBLING, where nothing textual moves either.
+**And the last one is RETRACTED 2026-12-05, by running it — the third residue
+in this item to be stated from reading and refuted by a reproduction.** It read:
+*a control that only exists while hovered has a zero-width box, so "act on that
+ref" cannot reach it.* That presumes the control is COLLECTED (so a ref exists)
+AND that its box is zero. Driven through the real collector and the real action
+path, the four ways a page hides a hover rail:
+
+| pattern | collected? | box | acting on the ref |
+|---|---|---|---|
+| `display:none` until hover | **no** | — | there is no ref |
+| `visibility:hidden` until hover | **no** | — | there is no ref |
+| zero-size on the control itself | **no** | — | there is no ref |
+| `opacity:0` until hover | yes | 72x21 | **PROCEEDS, and works** |
+
+In no case does the stated symptom occur. Three patterns produce no row at all,
+which is the page not rendering the control — one of the ten permitted delete
+reasons, and correct: an element nobody can see or click is not a control right
+now. The fourth is listed and clickable. **The real hover class is a
+DISCOVERABILITY question, not an actionability one**, and its recovery is
+measured rather than assumed: #94's hover probe revealed **528 controls across
+38 of 115 live sites** by hovering and re-reading, with 0 identities lost.
+
+**WHAT THE REPRODUCTION FOUND INSTEAD IS THE OPPOSITE SHAPE AND IS WORSE.**
+`.rail{width:0;height:0;overflow:hidden}` — one way the row-hover rail is built
+— leaves the BUTTON inside with its own 72x21 box. So `checkVisibility()` says
+visible, the collector lists it, `_rectForPage` reports `visible:true
+blockedBy:''` — and `elementsFromPoint` at the coordinate we are about to
+dispatch at returns `[td, table, body, html]`. The button is not painted there.
+**The trusted click lands on the clipping ancestor and the tool reports
+success**, which is the #10/#11/#12 family with a new cause. The occlusion
+pre-flight cannot catch it by construction: it breaks CLEAR on the first stack
+entry that is an ancestor of the target, which is right for the ordinary case
+(you are painted over your own ancestor) and wrong here (that ancestor is what
+clipped you out).
+
+**DON'T BUILD, on the number.** `tools/audit_clipped_click.py` (selftest shown
+firing first, and it discriminates: the clipped control is caught in BOTH arms
+while a control deep in an `overflow:auto` scroller is caught only without
+`scrollIntoView` — fix #11's scroll rescues it, which is what the real action
+path does). 39 frozen sites, 11,463 controls, both arms from ONE page load:
+
+| | reached | blocked | ancestor-hit | **clipped** |
+|---|---|---|---|---|
+| no-scroll | 34.4% | 2.5% | 1.3% | 5 (0.04%) |
+| **scrolled — what the action path does** | 80.6% | 5.7% | **8.31%** | **0 (0 of 39 sites)** |
+
+The broad formulation — *the target is absent from its own hit stack* — fires
+on **8.31% of all controls, 55.6% on one site**, and nearly every example is an
+`<svg>` inside its own `<button>`, where the ancestor being hit-tested is the
+normal case the shipped `rel(t, el)` break already calls clear. That is #30's
+98%-flagging mistake at a slightly smaller scale, and refusing those would make
+real clicks fail. Narrowed to the geometric fact the fixture reproduces — an
+ancestor with `overflow != visible` whose box does not INTERSECT the target's,
+excluding `<body>`/`<html>` because the document scroller's box is the viewport
+and everything below the fold fails to intersect it — the population is **zero**.
+The corpus holds GitHub, so the row-rail idiom the fixture is built from is not
+how GitHub builds its rails.
+
+**So: real in a fixture, absent from 39 real sites, and the only detector that
+would catch it without the geometric narrowing would refuse 8.31% of every
+listing.** Recorded with its reproduction so it is not re-derived; what would
+reopen it is a live sighting, not another detector.
+
+**That empties this item's residue list, and the list had already gone stale:**
+the sentence being replaced named the rating-label `NO EFFECT` class as
+remaining, three paragraphs below the paragraph recording it FIXED and pinned by
+W20f. #23's rule — a stale open-items list is worse than none, because it sends
+the next reader to re-derive something already done — and I carried it forward
+one edit before catching it.
 
 ### 20. The Claude-in-Chrome arm — THE BLOCK WAS STALE AND THE ARM HAS NOW RUN `PARTLY CLOSED`
 
