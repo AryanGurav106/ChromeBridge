@@ -254,3 +254,85 @@ only ever as a cause), and on a 1280-vs-1094 difference it is a weak lead that
 fired every time a resolve failed. Recorded rather than smoothed over: a clause
 that appears on every failure of one kind is drifting toward the always-on
 warning #15 priced, and it is mine.
+
+---
+
+# Part 4 — task 2, an INTERACTION rather than a read: sort a Wikipedia table
+
+Same page, different shape: click the Employees header to sort, then report the
+company with the fewest employees. n is now 2, and 2 is still not a benchmark.
+
+**Both arms sorted it correctly** (Fannie Mae, 7,000).
+
+## Their `find` beat ours, and that goes first
+
+```
+ChromeBridge   NO CONFIDENT MATCH for "Employees column header".
+               The 1 below matched only weakly …
+               ref_484 [th] "Employees" section=table-body under="List"
+
+Claude-in-Chrome   Found 1 matching element
+               ref_377: columnheader "Employees" (columnheader) — … in the table
+               on the page, with a "Sort ascending" button associated with it.
+```
+
+Theirs was confident, named the role, and volunteered the sort affordance. Ours
+flagged a weak match and routed to `query_elements`/`search_page` instead. On
+this query theirs is simply better, and #20 already records why ours behaves
+that way — it is a lexical matcher and "column header" shares no words with the
+element's own name.
+
+## Then the sort happens, and their column vocabulary disappears
+
+MediaWiki sets `title="Sort ascending"` on **every** sortable `<th>` — verified
+directly, not inferred:
+
+```
+<th ref_479> "Ranks"    class="headerSort" title="Sort ascending"
+<th ref_480> "Name"     class="headerSort" title="Sort ascending"
+<th ref_481> "Industry" class="headerSort" title="Sort ascending"
+```
+
+Their listing of that header row, after the click:
+
+```
+columnheader "Sort ascending"  [ref_375]
+columnheader "Sort ascending"  [ref_376]
+columnheader "Sort descending" [ref_377]
+columnheader "Sort ascending"  [ref_378]
+columnheader "Sort ascending"  [ref_379]
+columnheader "Sort ascending"  [ref_380]
+columnheader "Sort ascending"  [ref_381]
+columnheader "Sort ascending"  [ref_384]
+```
+
+**Eight of nine headers read "Sort ascending".** Not one says Ranks, Name,
+Industry, Revenue, Profit, Employees, Headquarters or State-owned. The table's
+entire column vocabulary has been replaced by a tooltip describing what the
+NEXT click would do — so "which column is this" is unanswerable from the
+listing, on the most common sortable-table pattern on the web.
+
+Ours on the same page keeps `th "Employees"`, `th "Ranks"`, `th "Name"`. The
+reason is a decision this project made and measured: AccName takes
+name-from-content over `title`, which is #37's ordering fix and #114's class F
+— the half deliberately **not** changed, because Chrome's spec-correct answer
+there is often the less useful string. This is that trade paying off on a real
+page.
+
+## Two other things, both costs on their side
+
+Their post-click scoped read of ONE region returned **every row and every cell
+of the table** — roughly 8,000 tokens — where a scoped read on our side returns
+the scoped subtree. And our click reported the header changing under us
+(`role "" -> "columnheader button"`, MediaWiki's sort script initialising
+between the read and the click) and said the action was still performed on the
+ref named; theirs reported `Clicked on element ref_377`.
+
+## Honest scoring
+
+Two tasks, two different shapes, same site. Ours: 3 calls and 3 calls. Theirs:
+5 calls and 4. **n=2 is an anecdote with a mechanism attached, not a
+benchmark**, and the mechanism is the part worth keeping: on task 1 it was the
+absence of `query_elements`/`search_page`, and on task 2 it was `title`
+outranking name-from-content. Both are design decisions with entries behind
+them, and both are visible on a page anyone can open.
