@@ -1512,7 +1512,16 @@ the wrong cell from it. **If the `<tr>` kept its label the row would read
 "Invoice #1042 $250.00 …" and the join would be free**, so (1) above and this
 are one fix.
 
-2. **The LEGEND disclaims the field that is doing the identifying.** It reads
+2. **The LEGEND disclaims the field that is doing the identifying. FIXED
+   2026-12-05.** It read `near="..." — nearest visible text: a HINT for unnamed
+   fields, never the real name.` Accurate about PROVENANCE and giving advice
+   about USE that is the opposite of what a repeated structure needs — which is
+   why two agents acted on it anyway and one said "I acted on a hint the listing
+   tells me not to trust as identity." It now says both halves: that it is not
+   the accessible name and must not be quoted as one, that on a form it can
+   belong to a neighbouring field, and that on table rows, cards and list items
+   it is often the only thing telling one row's control from another's. The
+   original wording, for the record: It reads
    `near="..." — nearest visible text: a HINT for unnamed fields, never the
    real name.` Both agents acted on `near=` anyway because nothing stronger
    existed, and one said so in as many words: "I acted on a hint the listing

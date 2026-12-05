@@ -14110,7 +14110,17 @@ OMITTED BUT ACTIONABLE (ref:"label", ${_capTail.length} element(s), ` +
     // folds that interleave and says position is not page order, which is cheaper
     // and true where it fires.
     if (has(e => e.name))        L.push(`  - name="..." — IDENTITY (label / accessible name).`);
-    if (has(e => e.near))        L.push(`  - near="..." — nearest visible text: a HINT for unnamed fields, never the real name.`);
+    // "NEVER THE REAL NAME" IS TRUE AND IT READ AS "DO NOT RELY ON THIS".
+    // Two live agents on one page acted on `near=` anyway, because on a table
+    // of identically-structured rows it was the ONLY thing distinguishing one
+    // row's control from another's, and one of them said so: "I acted on a hint
+    // the listing tells me not to trust as identity." A third sighting made the
+    // case -- row-action buttons disambiguated only by `near="$250.00"` while
+    // the task named the invoice NUMBER. The sentence is accurate about
+    // PROVENANCE (it is not the element's accessible name) and was giving
+    // advice about USE that is the opposite of what a repeated structure needs.
+    // So it now says both: where it comes from, and what it is good for.
+    if (has(e => e.near))        L.push(`  - near="..." — text next to a control that has no name of its own. NOT its accessible name, so do not quote it as one; it is proximity, and on a form it can belong to a neighbouring field. But on a repeated structure — table rows, cards, list items — it is often the ONLY thing telling one row's control from another's, and there it is what you have.`);
     if (has(e => e.value))       L.push(`  - value="..." — CURRENT CONTENTS; empty/absent means blank.`);
     if (has(e => e.submits))     L.push(`  - submits="..." — what a checkbox/radio POSTS when checked. NOT its state: whether it is ticked is the (checked) flag, and its absence means unticked.`);
     // Only when the notation is actually in the body (#13/#37): a page with one
