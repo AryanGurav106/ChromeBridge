@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1690 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 21 suites, 1699 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1690 checks, ~153s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1699 checks, ~164s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13064,3 +13064,92 @@ only entry point is `mcp_server.py`.
 Conversation that produced the pre-MCP state lives in the parent project's session
 logs — search for "form-fill" for the multi-hour debugging arc that surfaced
 fixes #1–#10.
+
+135. **THE SURVEY PASS, AND THE MEASUREMENT THAT RESHAPED IT BEFORE IT WAS
+    BUILT.** The ask was a survey that finds everything wrong with a recorded
+    flow in one turn, so a drifted app can be repaired without N pause/bind
+    round trips. The first thing to establish was whether that is reachable,
+    and half of it is not: **target drift on a page you have not reached is
+    irreducibly one round trip per page**, because naming a control on page 7
+    means loading page 7, and the runner's stop-at-the-first-unresolvable-step
+    is CORRECT — continuing past a skipped step acts against a state the flow
+    never established, which is the silent-wrong-action class this feature
+    exists to prevent (a skipped "filter to Acme Ltd" makes the next step's
+    "delete row 1" delete someone else's invoice).
+
+    **What IS knowable without a browser turned out to be most of it, and two
+    items of it were being discovered the most expensive way possible.**
+
+    **A VARIABLE NEEDED BY A LATE STEP WAS CHECKED AT THAT STEP.**
+    `_missing_vars` ran inside the loop, so a flow whose last step references
+    an unset name ran everything in front of it first. Reproduced before
+    touching anything: `failed at 2 of 3` with **two navigations already
+    dispatched**. On a real flow those two are a login and a record creation,
+    so the app is mutated and the run then fails for a reason that needed no
+    browser at all. Hoisted to a pre-flight before step 0, naming every
+    missing variable and the steps that need it, so they can be supplied in
+    one go instead of learned one failure at a time. Same shape as #32's batch
+    pre-flight, where a typo at index 3 used to be found after 0–2 had run.
+
+    **AND THE SECRET HALF IS THE SAME DEFECT AND IS WORSE.** `secrets.resolve`
+    was also called per step. Reproduced identically — `failed at 2 of 3`, two
+    navigations sent — and it bites harder, because the first steps of a real
+    flow are exactly the ones that navigate to the app, so it reached the
+    login page and died on a password knowable from the environment before a
+    tab was opened. Hoisted in the SAME block rather than after it: these are
+    one question asked of two stores and splitting them is PRINCIPLES 17.
+    `missing_message` gained a `subject`, because a flow-level refusal reading
+    "this step needs 1 secret" names no step and reads as a bug in the message.
+
+    **`core/flows/survey.py` IS ONE SPELLING, AND THAT WAS THE POINT.**
+    `run_flows.py --check-only` already asked some of these questions in its
+    own words, on a CLI nobody inside an agent session can run; the MCP
+    surface could not ask them at all. Both render from `survey()` now, and
+    the corpus roll-up counts off its parsed `kind` rather than a second
+    `startswith` — a kind renamed in the recorder would otherwise have gone on
+    printing a number quietly wrong. #111 is what two spellings cost: a
+    published 43.9% describing nothing that ran.
+    It is `record_flow(action="survey")`, not a `run_flow` flag, because
+    **#65's rule is that record_flow owns the FILE and run_flow owns the RUN**,
+    and a survey is a question about the file. Tool count unchanged at 31,
+    verified over the wire.
+
+    **THE NAVIGATIONAL PREFIX IS EXCLUDED FROM "ASSERTS NOTHING", and the
+    first version without that exclusion fired on every flow in the corpus.**
+    #79 MOVED a landing navigation's checks into `require`, so a leading
+    `navigate` or `tabs_create_mcp` carrying no `expect` is the recorder
+    working rather than a gap. The boundary is read the way the runner derives
+    its own precondition position, not stored. A navigation LATER in the flow
+    is a different matter and is kept.
+
+    **AND THE CLI SURVEYS AGAINST THE ENVIRONMENT THE REPLAY WOULD HAVE.**
+    `--playground` seeds every fixture flow's secret itself, so reporting them
+    unset put `WILL NOT RUN` on all 33 flows including the 15 CI replays
+    green — the always-on warning #15 priced, on the whole corpus. Seeded into
+    the surveyed env; a non-fixture flow still gets the real answer, which
+    `saucedemo-login` demonstrates by still reporting its own.
+
+    **THE LIMIT IS PRINTED EVERY TIME, because a reader who takes a clean
+    survey for "this flow will replay" has been misled by us** — the one
+    outcome a survey must not produce. Once per answer, not once per flow:
+    repeating it 33 times is how a true sentence becomes scenery.
+
+    **TWO CHECKS OF MINE WERE VACUOUS AND BOTH WERE CAUGHT BY PLANTING THE
+    VIOLATION PROPERLY.** FV11b first asserted `"step 2" in reason` and
+    **passed ABLATED**, because the old per-step message says "step 2
+    (navigate): …" by construction — it IS that step. Rewritten to the thing
+    only a pre-flight can do: attribute TWO missing variables to two DIFFERENT
+    later steps having run none of them. And C52's first version searched for
+    the module path as a string and passed with the import DELETED, because
+    **it was reading my own explanatory comment**, which names the module —
+    the third time in that file after C29 quoting the host it forbids and
+    C50 reading its own comment twice (#132). It keys on a real `from
+    core.flows.survey import` with `#` comments stripped.
+
+    Suites: 1699 checks. New — FV11/FV11b (the variable pre-flight, both
+    FAILING ablated with the live symptom `at=2 calls=2`) and FV11c (the
+    control, without which "fail whenever a flow declares a variable" would
+    satisfy them); FS9/FS9b with FS9c the same pair for secrets, its control
+    also asserting the value never appears in the report; C52/C52b (one
+    spelling, each shown firing on its own planted violation) and C52c (the
+    control that an empty module would otherwise satisfy both).

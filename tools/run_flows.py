@@ -48,6 +48,8 @@ sys.path.insert(0, str(ROOT))
 from core.bridge.server import ExtensionBridge  # noqa: E402
 from core.flows.model import load as flow_load  # noqa: E402
 from core.flows.runner import PASSED, start as flow_start  # noqa: E402
+from core.flows.survey import (  # noqa: E402
+    LIMIT as SURVEY_LIMIT, render as survey_render, survey)
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -256,6 +258,15 @@ async def main() -> int:
 
     if args.check_only:
         bad, ok = [], 0
+        _all = []
+        for _p in paths:
+            try:
+                _all.append(flow_load(_p))
+            except Exception:
+                pass
+        _check_env = dict(os.environ)
+        for _n in _fixture_secret_names(_all):
+            _check_env.setdefault(_n, "seeded-by---playground")
         n_steps = n_assert = n_unev = n_hollow = 0
         for pth in paths:
             try:
@@ -273,28 +284,43 @@ async def main() -> int:
                 bad.append(f"  BAD   {pth.name}: step(s) {holes} name a target with no descriptor")
                 continue
             ok += 1
-            # WHAT THE RECORDING COULD NOT VOUCH FOR. The compile works this
-            # out (#68) and used to print it once, at stop, into a transcript
-            # -- while the person it is for is reading the file. Persisted into
-            # the step since then, so it can be printed HERE, with no browser,
-            # on every CI run. NOT a failure: an unevidenced assertion is not
-            # a wrong one, and refusing the file would be a verdict this cannot
-            # support. It says which lines need a human's eye.
-            notes = [(i, r) for i, st in enumerate(f.steps)
-                     for r in (st.review or [])]
-            n_steps += len(f.steps)
-            n_assert += sum(1 for s_ in f.steps if s_.expect)
-            n_unev += sum(1 for s_ in f.steps
-                          for r in (s_.review or [])
-                          if r.startswith('unevidenced'))
-            n_hollow += sum(1 for s_ in f.steps
-                            for r in (s_.review or [])
-                            if r.startswith('hollow'))
-            print(f"  OK    {f.name:<32} {len(f.steps)} step(s), "
-                  f"{sum(1 for s_ in f.steps if s_.expect)} asserted"
-                  + (f", {len(notes)} to review" if notes else ""))
-            for i, r in notes:
-                print(f"          step {i}: {r}")
+            # WHAT THE RECORDING COULD NOT VOUCH FOR, plus every other thing
+            # knowable without a browser. The compile works the review lines
+            # out (#68) and used to print them once, at stop, into a
+            # transcript -- while the person they are for is reading the file.
+            # Persisted into the step since then, so they print HERE, with no
+            # browser, on every CI run. NOT a failure: an unevidenced
+            # assertion is not a wrong one, and refusing the file would be a
+            # verdict this cannot support.
+            #
+            # RENDERED BY `core.flows.survey`, which the `record_flow(
+            # action="survey")` tool also renders from. This block used to ask
+            # the same questions in its own words, and the agent-facing tool
+            # could not reach them at all -- so the answers existed only on a
+            # CLI nobody in a session can run. Two spellings of one question
+            # is what rule 17 deletes, and #111 measured what it costs: a
+            # published 43.9% describing nothing that ran.
+            # COUNTED OFF THE SURVEY, which has already split each review
+            # line into its kind. Doing it again here with `startswith` was a
+            # second parser for one format, and the roll-up below is the only
+            # place the corpus figure is readable -- so a kind renamed in the
+            # recorder would have gone on printing a number quietly wrong.
+            sv = survey(f, env=_check_env)
+            n_steps += sv["steps"]
+            n_assert += sv["asserted"]
+            n_unev += sum(1 for r in sv["review"] if r["kind"] == "unevidenced")
+            n_hollow += sum(1 for r in sv["review"] if r["kind"] == "hollow")
+            # SURVEYED AGAINST THE ENVIRONMENT THE REPLAY WOULD HAVE, not
+            # this shell's. `--playground` seeds every fixture flow's secret
+            # itself (see `_fixture_secret_names`), so reporting them unset
+            # here would put "WILL NOT RUN" on every flow CI replays green --
+            # a false alarm on the whole corpus, which is the always-on
+            # warning #15 priced. A non-fixture flow still gets the real
+            # answer, because nothing seeds those.
+            lines = survey_render(sv, indent="", with_limit=False)
+            print(f"  OK    {lines[0]}")
+            for line in lines[1:]:
+                print(f"          {line}")
         for line in bad:
             print(line)
         print(f"\n  {ok}/{len(paths)} flow file(s) valid")
@@ -316,6 +342,7 @@ async def main() -> int:
         # submit is unproven and is also one of the strongest checks in the
         # corpus. Reporting one number made 13% look like 13% junk when the
         # measured-vacuous count was 1.
+        print("  " + SURVEY_LIMIT)
         if n_steps:
             print(f"  {n_steps} step(s), {n_assert} asserted "
                   f"({n_assert / n_steps:.0%}); "

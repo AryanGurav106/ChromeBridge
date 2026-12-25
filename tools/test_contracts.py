@@ -2188,6 +2188,65 @@ def main() -> int:
           _msA.IMAGES.get(_a1) == b"A-SHOT-1" and _msB.IMAGES.get(_b2) == b"B-SHOT-2",
           "both sessions resolve their own ids correctly")
 
+    # ---- C52: THE SURVEY HAS ONE SPELLING. --------------------------------
+    #
+    # "What is wrong with this recorded flow?" was asked in two places and the
+    # agent could reach neither: `run_flows.py --check-only` asked it in its
+    # own words on a CLI nobody in a session can run, and the MCP surface did
+    # not ask it at all. Both render from `core.flows.survey` now. Rule 17,
+    # and #111 is what it costs when a measurement and the code disagree about
+    # one word: a published 43.9% describing nothing that ran.
+    #
+    # Two halves, because either alone passes over a broken state. The import
+    # can be present while a caller quietly re-derives the kinds beside it,
+    # and a kind parse can be absent simply because that caller does nothing.
+    _sv_src = {
+        "tools/run_flows.py": read("tools/run_flows.py"),
+        "mcp_server.py": read("mcp_server.py"),
+    }
+    # THE FIRST VERSION OF THIS SEARCHED FOR THE MODULE PATH AS A STRING and
+    # passed with the import DELETED, because the comment above the call site
+    # names the module -- it was reading my own prose. Third time in this file
+    # (C29 quoted the host it forbids, C50 read its own explanatory comment),
+    # so it keys on a real `from core.flows.survey import ...` statement, with
+    # `#` comments stripped first.
+    _sv_imp = re.compile(r"^\s*from\s+core\.flows\.survey\s+import\b", re.M)
+    _no_import = [f for f, src in _sv_src.items()
+                  if not _sv_imp.search(
+                      "\n".join(l.split("#")[0] for l in src.splitlines()))]
+    check("C52 both the CLI and the MCP tool render the flow survey from "
+          "core.flows.survey, rather than asking the same questions twice",
+          not _no_import,
+          f"NOT IMPORTING IT: {_no_import}" if _no_import
+          else "run_flows.py and mcp_server.py both render from the module")
+
+    # A SECOND PARSER FOR ONE FORMAT is the drift this is guarding, and it was
+    # really there: the roll-up counted `r.startswith('unevidenced')` itself,
+    # so a kind renamed in the recorder would have gone on printing a number
+    # quietly wrong. `survey()` splits the kind once and both callers read it.
+    _kind_re = re.compile(r"""startswith\(\s*['"](?:unevidenced|hollow|unproven|positional)""")
+    _respell = sorted(f for f, src in _sv_src.items() if _kind_re.search(src))
+    check("C52b ...and neither re-parses a review line's KIND beside the "
+          "import — the roll-up is counted off the survey, not off a second "
+          "startswith",
+          not _respell,
+          f"RE-PARSING KINDS: {_respell}" if _respell
+          else "no caller-side kind parsing")
+
+    # Without this, C52/C52b would both pass over a `survey.py` that answers
+    # nothing: an import of an empty module and no local parsing.
+    from core.flows.model import load as _sv_load
+    from core.flows.survey import survey as _sv_survey
+    _sv_demo = _sv_survey(_sv_load(os.path.join(ROOT, "flows",
+                                                "acme-month-end.flow.json")))
+    check("C52c CONTROL the module genuinely answers — a real flow comes back "
+          "with its step count, its secrets and its review kinds, so the two "
+          "checks above are not satisfied by an empty import",
+          _sv_demo["steps"] == 10 and _sv_demo["secrets"]
+          and {r["kind"] for r in _sv_demo["review"]},
+          f'steps={_sv_demo["steps"]} secrets={list(_sv_demo["secrets"])} '
+          f'kinds={sorted({r["kind"] for r in _sv_demo["review"]})}')
+
     print(f"\n{passed} passed, {failed} failed, {passed + failed} total checks")
     if failures:
         print("failing: " + ", ".join(failures))

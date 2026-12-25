@@ -113,6 +113,8 @@ from pydantic import Field
 
 from core.bridge.server import DEFAULT_PORT, PORT_RANGE_SPAN, ExtensionBridge
 from core.flows.model import load as _flow_load, save as _flow_save
+from core.flows.survey import (LIMIT as _survey_limit,
+                               render as _survey_render, survey as _survey)
 from core.flows.recorder import Recorder as _FlowRecorder
 from core.flows.runner import resume as _flow_resume, start as _flow_start
 
@@ -4902,7 +4904,7 @@ _BATCHABLE["dismiss_dialog"] = dismiss_dialog
 
 @mcp.tool()
 async def record_flow(
-    action: Annotated[str, Field(description='"start", "stop", "cancel", "status", or "patch" — apply the descriptor changes the last run of a flow PROPOSED (nothing is written until you ask).')],
+    action: Annotated[str, Field(description='"start", "stop", "cancel", "status", "survey" — everything wrong with a recorded flow, read from the FILE with no browser — or "patch", which applies the descriptor changes the last run of a flow PROPOSED (nothing is written until you ask).')],
     name: Annotated[Optional[str], Field(description="Flow name (start/stop). Saved to flows/<name>.flow.json.")] = None,
 ) -> str:
     """Record what you do next as a replayable frontend test.
@@ -4914,6 +4916,19 @@ async def record_flow(
     and the observations you made after each action become that step's
     postconditions. So check your work as you go -- a search_page or
     query_elements after an action is what makes the replay able to FAIL.
+
+    action="survey" IS THE PRE-FLIGHT. A replay reports one broken step at a
+    time, because it stops at the first target it cannot resolve -- continuing
+    past a skipped step would act against a state the flow never established.
+    So a flow with three problems costs three round trips, and two of those
+    discoveries happen AFTER the app has been mutated. Most of what breaks a
+    replay is in the FILE: a variable nobody set, a secret unset on this
+    machine, an assertion that cannot fail, a step that presses a control it
+    says nothing about. This reports all of it in one answer and opens no
+    browser. Omit `name` to survey every recorded flow.
+    It deliberately does NOT claim a flow will replay: whether step 7's target
+    still resolves depends on the page step 6 leaves you on, and that needs a
+    replay. The report says so every time.
 
     action="patch" CLOSES THE LOOP. When a replay rebinds a step, or matches on
     a link's declared destination because the recorded name has moved, it
@@ -4929,6 +4944,33 @@ async def record_flow(
         return (f'Recording "{_REC.name}". Drive the happy path with ordinary tool calls, '
                 f'then record_flow(action="stop"). Check your work as you go: the '
                 f'observations you make after an action become its assertions.')
+    if action == "survey":
+        paths = ([_flow_path(name)] if name
+                 else sorted(FLOWS_DIR.glob("*.flow.json"))
+                 if FLOWS_DIR.exists() else [])
+        if not paths:
+            return (f"No flow at {_flow_path(name)}." if name
+                    else f"No recorded flows in {FLOWS_DIR}.")
+        out: list = []
+        for pth in paths:
+            if not pth.exists():
+                out.append(f"  {pth.name}: NOT FOUND")
+                continue
+            try:
+                fl = _flow_load(pth)
+            except Exception as exc:
+                # A FILE THAT WILL NOT LOAD IS THE MOST IMPORTANT ANSWER THERE
+                # IS, and surveying the rest is still useful -- so this names
+                # it and carries on rather than raising over the whole set.
+                out.append(f"  {pth.name}: WILL NOT LOAD — "
+                           f"{type(exc).__name__}: {exc}")
+                continue
+            out += _survey_render(_survey(fl), with_limit=bool(name))
+            out.append("")
+        if not name:
+            out.append("  " + _survey_limit)
+        return "\n".join(out).rstrip()
+
     if action == "patch":
         # THE LOOP CLOSES HERE, and the rule it looks like it breaks is intact.
         # #49's third non-negotiable is that a REBINDING proposes a patch and

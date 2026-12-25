@@ -243,6 +243,58 @@ class Run:
                               "not be described — record_flow(action=\"stop\") names "
                               "which. Re-record it.")
 
+        # EVERY VARIABLE THE WHOLE FLOW NEEDS, ASKED BEFORE ANY STEP RUNS.
+        #
+        # The per-step check below is a backstop and used to be the ONLY one,
+        # so a variable a LATE step needs was discovered at that step -- after
+        # everything in front of it had already dispatched. Measured on a
+        # three-step flow whose last step references an unset name: status
+        # failed at 2 of 3, with TWO navigations already sent. On a real flow
+        # those two are a login and a record creation, so the app was mutated
+        # and the run then failed for a reason that needed no browser at all.
+        #
+        # Knowable from the FILE plus the overrides, which is what makes it a
+        # pre-flight rather than a guess -- the same shape as #32's batch
+        # pre-flight, where a typo at index 3 used to be found after 0-2 had
+        # run. Guarded on i == 0 so a RESUME does not re-report what it has
+        # already acted past; `go()` is re-entered there with i > 0.
+        if self.i == 0:
+            need: dict = {}
+            for n, st in enumerate(self.flow.steps):
+                for nm in self._missing_vars(st.input, st.targets, st.expect):
+                    need.setdefault(nm, []).append(n)
+            if need:
+                where = "; ".join(
+                    f"{nm} (step{'s' if len(ns) > 1 else ''} "
+                    f"{', '.join(str(x) for x in ns)})"
+                    for nm, ns in sorted(need.items()))
+                return self._stop(FAILED,
+                                  self._no_value(sorted(need), "this flow")
+                                  + f" NOTHING has run. Needed by: {where}.")
+
+            # AND THE SECRETS, in the same breath, because they are the same
+            # question asked of a different store and splitting them would be
+            # one concept with two spellings (rule 17). Measured identically:
+            # an unset secret was caught at ITS step, so a login flow navigated
+            # to the app and then died on a password it could have known was
+            # missing before it opened a tab. This is the worse of the two in
+            # practice, since a login is what the first steps of a real flow
+            # DO. Names only the environment variable, never a value.
+            lack: dict = {}
+            for n, st in enumerate(self.flow.steps):
+                _, miss = secrets.resolve(st.input)
+                for nm in miss:
+                    lack.setdefault(nm, []).append(n)
+            if lack:
+                where = "; ".join(
+                    f"{nm} (step{'s' if len(ns) > 1 else ''} "
+                    f"{', '.join(str(x) for x in sorted(set(ns)))})"
+                    for nm, ns in sorted(lack.items()))
+                return self._stop(FAILED,
+                                  secrets.missing_message(sorted(lack),
+                                                          "this flow")
+                                  + f" NOTHING has run. Needed by: {where}.")
+
         while self.i < len(self.flow.steps):
             # STOP AFTER STEP N, FOR INTERROGATING THE PAGE MID-FLOW.
             #
@@ -564,8 +616,9 @@ class Run:
 
     @staticmethod
     def _no_value(missing: list, where: str) -> str:
-        return (f"{where} references {', '.join(missing)}, which this flow has "
-                f"no value for — pass it to run_flow, or re-record. Nothing was "
+        return (f"{where} references {', '.join(missing)}, which has no "
+                f"recorded or supplied value — pass it to run_flow, or "
+                f"re-record. Nothing was "
                 f"substituted, so the placeholder would have been typed, searched "
                 f"for or looked up as written.")
 

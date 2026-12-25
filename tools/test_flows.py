@@ -18,6 +18,7 @@ Run:  python tools/test_flows.py
 
 import asyncio
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -1495,6 +1496,61 @@ async def record_and_replay():
           and [i.get("pattern") for t, i in fb8b.calls if t == "search_page"] == ["Ada"],
           f'{r8b["status"]} {[i.get("pattern") for t, i in fb8b.calls if t == "search_page"]}')
 
+    # ---- FV11: EVERY VARIABLE IS ASKED BEFORE ANY STEP RUNS ---------------
+    #
+    # `_missing_vars` was called PER STEP, inside the loop, so a variable a
+    # LATE step needs was discovered at that step -- after everything in front
+    # of it had already dispatched. Reproduced before the fix on a three-step
+    # flow whose last step references an unset name: `failed at 2 of 3` with
+    # TWO navigations already sent. On a real flow those two are a login and a
+    # record creation, so the app is mutated and the run then fails for a
+    # reason that needed no browser at all. Same shape as #32's batch
+    # pre-flight, where a typo at index 3 used to be found after 0-2 had run.
+    def _vsteps(last_url):
+        return [Step(name="navigate", input={"url": "http://x/a"}),
+                Step(name="navigate", input={"url": "http://x/b"}),
+                Step(name="navigate", input={"url": last_url})]
+
+    fb11 = FakeBridge()
+    r11 = await start(Flow(name="lv", vars={}, steps=_vsteps("http://x/{{nope}}")),
+                      1, fb11.call, fb11.entries_fn)
+    check("FV11 a variable needed by a LATE step fails with NOTHING "
+          "dispatched — the app is not mutated for a reason knowable from "
+          "the file",
+          r11["status"] == FAILED and r11["at"] == 0
+          and not fb11.calls and "nope" in r11["reason"],
+          f'{r11["status"]} at={r11["at"]} calls={len(fb11.calls)}')
+
+    # FV11b's FIRST version asserted "step 2" is in the reason and passed
+    # ABLATED, because the old per-step message says "step 2 (navigate): ..."
+    # by construction -- it IS that step. What only a PRE-FLIGHT can do is
+    # attribute SEVERAL missing variables to the DIFFERENT steps that need
+    # them, having run none of them, so that is what this pins.
+    fb11b = FakeBridge()
+    r11b = await start(Flow(name="lv2", vars={}, steps=[
+        Step(name="navigate", input={"url": "http://x/a"}),
+        Step(name="navigate", input={"url": "http://x/{{alpha}}"}),
+        Step(name="navigate", input={"url": "http://x/{{beta}}"})]),
+        1, fb11b.call, fb11b.entries_fn)
+    check("FV11b TWO variables needed by two DIFFERENT later steps are both "
+          "named, each attributed to its own step, with nothing dispatched",
+          r11b["status"] == FAILED and not fb11b.calls
+          and "alpha (step 1)" in r11b["reason"]
+          and "beta (step 2)" in r11b["reason"],
+          f'calls={len(fb11b.calls)} {r11b["reason"][-110:]!r}')
+
+    # Without this, "fail whenever a flow declares a variable" would satisfy
+    # FV11 while deleting the feature.
+    fb11c = FakeBridge()
+    r11c = await start(Flow(name="ok", vars={"who": "ada"},
+                            steps=_vsteps("http://x/{{who}}")),
+                       1, fb11c.call, fb11c.entries_fn)
+    check("FV11c CONTROL: every variable supplied, so all three steps run and "
+          "the last one is substituted",
+          r11c["status"] == PASSED and len(fb11c.calls) == 3
+          and fb11c.calls[-1][1].get("url") == "http://x/ada",
+          f'{r11c["status"]} calls={[i.get("url") for _, i in fb11c.calls]}')
+
     # ---- FV9: a PATCH must not quietly un-parameterise the step ------------
     #
     # A patch is built from the PAGE, so every field in it is a literal, and
@@ -2113,6 +2169,52 @@ async def record_and_replay():
           "which is the property the message exists to protect",
           "empty string" in _sm or "blank password" in _sm,
           f"...{_sm[-90:]!r}")
+
+    # ---- FS9: AN UNSET SECRET IS REFUSED BEFORE ANY STEP RUNS -----------
+    #
+    # The twin of FV11, and the worse of the two in practice. `secrets.resolve`
+    # was called PER STEP, so an unset password was found at the step that
+    # needs it -- and the first steps of a real flow are exactly the ones that
+    # navigate to the app, so it reached the login page and then died on a
+    # value knowable from the environment before a tab was opened. Reproduced
+    # before the fix: `failed at 2 of 3` with two navigations already sent.
+    # Hoisted WITH the variable check rather than after it, because the two are
+    # one question asked of different stores and splitting them is rule 17.
+    _env_was = os.environ.pop("CB_SECRET_LATEFS_PASSWORD", None)
+    try:
+        sflow = Flow(name="latefs", vars={}, steps=[
+            Step(name="navigate", input={"url": "http://x/a"}),
+            Step(name="navigate", input={"url": "http://x/b"}),
+            Step(name="navigate",
+                 input={"url": FS.placeholder("CB_SECRET_LATEFS_PASSWORD")})])
+        fbs = FakeBridge()
+        rs = await start(sflow, 1, fbs.call, fbs.entries_fn)
+        check("FS9 an unset secret needed by a LATE step refuses with NOTHING "
+              "dispatched, so a login flow does not reach the app and then die "
+              "on a value it could have checked first",
+              rs["status"] == FAILED and rs["at"] == 0 and not fbs.calls
+              and "CB_SECRET_LATEFS_PASSWORD" in rs["reason"],
+              f'{rs["status"]} at={rs["at"]} calls={len(fbs.calls)}')
+        check("FS9b ...and the flow-level refusal says THIS FLOW, not 'this "
+              "step' — it names no step, so the old subject read as a bug in "
+              "the message",
+              "this flow needs" in rs["reason"]
+              and "step 2" in rs["reason"], rs["reason"][:70])
+        # Without this, "refuse whenever a flow mentions a secret" would
+        # satisfy FS9 while deleting the feature.
+        os.environ["CB_SECRET_LATEFS_PASSWORD"] = "hunter2"
+        fbs2 = FakeBridge()
+        rs2 = await start(sflow, 1, fbs2.call, fbs2.entries_fn)
+        check("FS9c CONTROL: with the secret SET all three steps run, and the "
+              "value reaches the page without appearing in the report",
+              rs2["status"] == PASSED and len(fbs2.calls) == 3
+              and fbs2.calls[-1][1].get("url") == "hunter2"
+              and "hunter2" not in json.dumps(rs2),
+              f'{rs2["status"]} calls={len(fbs2.calls)}')
+    finally:
+        os.environ.pop("CB_SECRET_LATEFS_PASSWORD", None)
+        if _env_was is not None:
+            os.environ["CB_SECRET_LATEFS_PASSWORD"] = _env_was
 
     # ---- FT: A FLOW MAY SPAN TABS ---------------------------------------
     #

@@ -104,12 +104,20 @@ def resolve(obj):
     return walk(obj), missing
 
 
-def missing_message(names: list) -> str:
+def missing_message(names: list, subject: str = "this step") -> str:
+    """`subject` is who needs them: a step, or the whole flow at pre-flight.
+
+    It used to be the literal "this step", which was right while the only
+    caller was the per-step check. The runner now asks for every secret BEFORE
+    step 0 -- an unset one was otherwise found at ITS step, after a login flow
+    had already navigated to the app -- and a flow-level refusal that says
+    "this step" names no step and reads as a bug in the message.
+    """
     uniq = sorted(set(names))
     plural = "s" if len(uniq) > 1 else ""
     verb = "are" if len(uniq) > 1 else "is"
     return (
-        f"this step needs {len(uniq)} secret{plural} that {verb} not set: "
+        f"{subject} needs {len(uniq)} secret{plural} that {verb} not set: "
         f"{', '.join(uniq)}. "
         f"The flow records WHICH secret a password field needs, never the value. "
         f"Two ways to supply it, and the second is the one that works from "
