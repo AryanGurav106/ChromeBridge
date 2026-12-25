@@ -29,7 +29,14 @@ const PENDING_MS = 6000;      // how long "connecting" survives without an answe
 // range nobody probes is worse than saying nothing.
 const PORT_RANGE_SPAN = 10;
 
+// The window in which a session counts as LIVE. It is the same 20s the on-page
+// overlay keeps its session frame alive for (`_agentOverlayPage`, background.js),
+// deliberately: the dot in this panel and the frame in the tab are two views of
+// one state, and two different windows would make them contradict each other.
+const LIVE_MS = 20000;
+
 const PERM_KEY = "bridge_permissions";
+const OVERLAY_KEY = "bridge_overlay";
 const PAUSE_KEY = "bridge_paused";
 const PENDING_KEY = "bridge_pending_origin";
 const DEBUG_BLOCK_KEY = "bridge_debugger_block";
@@ -266,7 +273,17 @@ function paintAction(a) {
   $("last_op").textContent = lastAction.op || "—";
   $("last_op").className = `op ${opKind(lastAction.op)}`;
   $("last_ts").textContent = relTime(lastAction.ts);
+  paintLive();
   paintFavicon(lastAction);
+}
+
+// "Is it working right now?" had no answer here: a card showing an action from
+// 40 minutes ago looked identical to one showing an action from two seconds ago,
+// because the only difference was a relative timestamp the eye does not read as
+// state. Re-stamped by tick(), so the dot goes out on its own.
+function paintLive() {
+  const on = !!(lastAction && lastAction.ts && (Date.now() - lastAction.ts) < LIVE_MS);
+  $("live_dot").hidden = !on;
 }
 
 function paintFeed() {
@@ -316,7 +333,7 @@ function paintFeed() {
 // Re-stamp everything time-derived once a second so "12s ago" and the uptime
 // stay honest while the panel sits open.
 function tick() {
-  if (lastAction) $("last_ts").textContent = relTime(lastAction.ts);
+  if (lastAction) { $("last_ts").textContent = relTime(lastAction.ts); paintLive(); }
   if (lastStatus.connected && lastStatus.since && !pendingTimer) {
     $("conn_sub").textContent = connSubText();
   }
@@ -668,8 +685,11 @@ async function sendSteer() {
   const saved = await chrome.storage.local.get([
     "bridge_host", "bridge_port", "bridge_token",
     "bridge_status", "bridge_last_action", "bridge_action_log", "bridge_steer",
-    PERM_KEY, PAUSE_KEY, PENDING_KEY, DEBUG_BLOCK_KEY,
+    PERM_KEY, PAUSE_KEY, PENDING_KEY, DEBUG_BLOCK_KEY, OVERLAY_KEY,
   ]);
+  // ABSENT MEANS ON. The overlay is the visible half of "you can see what it is
+  // doing", so a fresh profile gets it; only an explicit `false` turns it off.
+  paintOverlaySwitch(saved[OVERLAY_KEY] !== false);
   if (saved.bridge_host) $("host").value = saved.bridge_host;
   if (saved.bridge_port) $("port").value = saved.bridge_port;
   if (saved.bridge_token) $("token").value = saved.bridge_token;
@@ -704,6 +724,18 @@ async function sendSteer() {
 // --------------------------------------------------------------------------
 
 $("save").addEventListener("click", save);
+
+// The on-page overlay switch. Writes storage and nothing else: background.js
+// re-reads the key on every action (`overlayEnabled`), so there is no message to
+// send and no state to keep in sync.
+function paintOverlaySwitch(on) {
+  $("overlay_on").setAttribute("aria-checked", on ? "true" : "false");
+}
+$("overlay_on").addEventListener("click", async () => {
+  const on = $("overlay_on").getAttribute("aria-checked") !== "true";
+  paintOverlaySwitch(on);
+  try { await chrome.storage.local.set({ [OVERLAY_KEY]: on }); } catch (e) {}
+});
 
 $("pause_btn").addEventListener("click", () => setPaused(!paused));
 $("resume_btn").addEventListener("click", () => setPaused(false));

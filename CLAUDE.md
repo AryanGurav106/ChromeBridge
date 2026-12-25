@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 21 suites, 1699 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 22 suites, 1714 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -507,7 +507,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 21 suites, 1699 checks, ~164s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 22 suites, 1714 checks, ~173s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13153,3 +13153,98 @@ fixes #1–#10.
     also asserting the value never appears in the report; C52/C52b (one
     spelling, each shown firing on its own planted violation) and C52c (the
     control that an empty module would otherwise satisfy both).
+
+136. **OUR OWN VISUAL FEEDBACK WAS CHANGING THE LISTING, AND THE CURSOR
+    EVERYONE ASKS FOR IS NOT POSSIBLE HERE.** The ask was two things: the side
+    panel looks generic, and does ChromeBridge show anything on the page while
+    it acts, "like claude in chrome has where there is a cursor that moves
+    around". Both answers are corrections, and both were measured rather than
+    argued.
+
+    **THE PANEL IS NOT SLOP AND THAT IMPRESSION IS STALE.** It was restyled in
+    `9ad8a52`/`b0d4e6d` — bundled Geist with a stated privacy reason, a token
+    system, gradient-border cards matching the project's site, a documented
+    contract with `panel.js`. It was RENDERED and looked at before being
+    judged. Deliberately not restyled: churn against a good design, with the
+    `panel.js` contract as the thing at risk. Two targeted additions only, a
+    live dot on "Acting on" and an overlay on/off switch.
+
+    **A GLIDING CURSOR IS NOT WORSE HERE, IT IS FROZEN AT THE WRONG PLACE.**
+    Measured in the owner's real Chrome, in a real agent tab, read back
+    through `search_page` so the probe could not change what it measured,
+    seven samples over seven seconds: **zero `requestAnimationFrame` frames, a
+    600ms CSS transition still at 0 of 300px after seven seconds, and
+    `setTimeout` clamped to 1000ms where 600 was asked for.** The tab is
+    hidden BY DESIGN (#12) and Chrome throttles it, which is the one thing
+    this project will not trade away. **It refuted the measuring agent's own
+    hypothesis** — a time-based CSS transition was reasoned to degrade to its
+    END state and instead does not advance at all. The survey of comparable
+    products says nobody has solved this and nobody tries: they skip the
+    animation, and Onyx's PR says so outright. For us that is not an
+    optimisation, it is the only mode.
+    So what shipped is a PERSISTENT STATIC overlay — ring, cursor, op label
+    and a 20s session frame — which is also where the value is: a one-second
+    pulse requires the user to be watching at that exact instant, in a tab
+    they are by definition not looking at.
+
+    **THREE MEASURED DEFECTS IN THE HIGHLIGHT IT REPLACES, and the first is
+    the serious one.** The old `_highlightPage` wrote `class` and `style` **on
+    the target element**.
+    - **IT CHANGED THE LISTING.** `shapeOf` keys a fold group on tag + role +
+      type + the sorted class list (#27), so adding a class to one of twelve
+      identical siblings ejected it: **`12×` became `11×` plus a loose row.**
+      I re-derived this myself against master's collector rather than take it
+      from the report, both arms from one page load — 12 → 11, confirmed. **Our
+      own decoration was corrupting the representation an agent reads, and the
+      listing therefore depended on what had just been clicked.**
+    - **It fed the readiness ring forever**: 2 `@class` + 1 `@style` per
+      action, and because add and remove are 1000ms apart, #70's per-batch
+      net-zero rule cannot reach them.
+    - **Nothing it drew could move** — see the throttling above.
+
+    Every update after creation is **CSSOM, not DOM** (`sheet.cssRules[i].style`,
+    the label through `content: var(--cb-label)`), so the overlay contributes
+    **zero** mutation records per action. The exclusion is `aria-hidden="true"`,
+    a declaration the collector already drops — deliberately NOT the closed
+    shadow root other products use, because ours PIERCES those (#31), which is
+    measured rather than assumed. `pointer-events:none` is the one property
+    whose failure mode is "refuses every click", and a live run caught
+    `all: initial` resetting it on the host, where the check had passed only
+    because the host happened to be zero-sized.
+
+    **AND THE LIVE PASS FOUND A PRE-EXISTING DEFECT THAT NO FIXTURE HAD.**
+    Driving the real MCP tool against a real Chrome: **`fill_form` has never
+    drawn on-page feedback for a TEXT field, in any version** — the highlight
+    call sits after the text branch's `continue`. Verified in HEAD by hand
+    before it was believed. Filling a form is the single action a watching
+    user most wants to see, and it was the one that showed nothing. Fixed with
+    ONE highlight after the batch rather than N, which is fix #5's economy.
+    `computer(coordinate=…)` also drew nothing before and now does.
+
+    **DELIBERATELY NOT BUILT**, each with its reason: the gliding cursor
+    (measured impossible); an overlay on `navigate` (the document dies
+    immediately and the next action re-creates it); a mutation-ring exclusion
+    for the overlay (it needs either a pre-grant edit or a page-reachable
+    `ignore()`, and `listener_tag.js`'s own comment forbids the second); a
+    page-level Stop button (Pause exists and is the consent model's switch —
+    a second path to a safety action is worse than one).
+
+    **THE GAPS ARE STATED RATHER THAN IMPLIED.** It has had a live pass in a
+    real Chrome with the real unpacked extension, but **not in the owner's own
+    profile**, which needs a manual reload. The 20s window is INHERITED from
+    two comparable products, not derived. The session frame across a real
+    navigation is unverified. One tab of four reported `visible`/120fps and
+    that is unexplained and did not reproduce — the design does not depend on
+    it, since it already gates on `visibilityState`. And limitation **#12
+    fired twice live** on the fixture's login page exactly as documented,
+    which is a confirmation and is why the key measurement had to move to
+    `/lab/shadow`.
+
+    Suites: 1714 checks across 22. New — `tools/test_overlay.py` (OV1–OV9;
+    OV2 FAILS pre-change at `12→11`, OV3 at `{class:2, style:1}`, OV4/OV8/OV9
+    also fail, and OV1/OV5/OV7 pass in BOTH arms, which is what makes them the
+    controls), 4 additions to `test_panel.py` of which 2 are controls. Probes:
+    `tools/audit_highlight_cost.py` and `tools/audit_overlay_live.py` — the
+    first of which hit the probe-lifetime trap TWICE (it extracted a function
+    that was then deleted, and its selftest's firing proof WAS the defect), so
+    it now measures whichever function the tree carries and names it.

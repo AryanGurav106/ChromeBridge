@@ -557,7 +557,7 @@ const FIELDS3 = () => ([
       "inline:fieldKindsProbe": (sels) => sels.map((s) => (s === "[mmid='13']" ? { kind: "native_select" } : { kind: "text" })),
       _detectSubmitPage: () => ({ mmid: "99", label: "Save" }),
       "inline:batchTextWrite": (jobs) => Object.fromEntries(jobs.map((j) => [j.idx, { ok: true, actual: j.text, msg: `typed ${JSON.stringify(j.text)}` }])),
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       _fieldKindPage: () => ({ tag: "select", role: null, is_native_select: true, is_combobox: false, is_checkbox_button: false }),
       _selectNativePage: () => ({ ok: true, actual: "Customer", msg: 'selected "Customer"' }),
       "inline:submitResolves": () => true,
@@ -625,7 +625,7 @@ const FIELDS3 = () => ([
     setStubs({
       _ensureMmidsPage: () => true,
       "inline:fieldKindsProbe": (sels) => sels.map(() => ({ kind: "missing" })),
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       _fieldKindPage: () => null,
       _enterTextPage: () => ({ ok: false, actual: "", msg: "element not found" }),
       _refDocCheckPage: () => null,
@@ -781,7 +781,7 @@ const FIELDS3 = () => ([
     resetState();
     let pressRan = 0;
     setStubs({
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       _clickPage: () => ({ ok: true, msg: "clicked" }),
       _enterTextPage: () => ({ ok: false, actual: "", msg: "nope" }),
       _pressKeysPage: () => { pressRan++; return { ok: true, msg: "pressed" }; },
@@ -913,7 +913,7 @@ const FIELDS3 = () => ([
       _ensureMmidsPage: () => true,
       "inline:fieldKindsProbe": (sels) => sels.map(() => ({ kind: "text" })),
       "inline:batchTextWrite": (jobs) => Object.fromEntries(jobs.map((j) => [j.idx, { ok: true, actual: j.text, msg: "typed" }])),
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       "inline:submitResolves": () => true,
       "inline:submitSnap": () => snaps[Math.min(snapI++, 1)],
       _rectForPage: () => ({ x: 200, y: 300, w: 80, h: 32, visible: true }),
@@ -937,7 +937,7 @@ const FIELDS3 = () => ([
       _ensureMmidsPage: () => true,
       "inline:fieldKindsProbe": (sels) => sels.map(() => ({ kind: "text" })),
       "inline:batchTextWrite": (jobs) => Object.fromEntries(jobs.map((j) => [j.idx, { ok: true, actual: j.text, msg: "typed" }])),
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       "inline:submitResolves": () => true,
       // No dialog, nothing ever changes -> untrusted try, then trusted retry, then error sweep.
       "inline:submitSnap": () => ({ url: "https://app.example/form", dialogs: 0, n: 100, txt: 1000, btnTxt: "Save", btnBusy: false }),
@@ -984,7 +984,7 @@ const FIELDS3 = () => ([
       _ensureMmidsPage: () => true,
       "inline:fieldKindsProbe": (sels) => sels.map(() => ({ kind: "text" })),
       "inline:batchTextWrite": (jobs) => Object.fromEntries(jobs.map((j) => [j.idx, { ok: true, actual: j.text, msg: "typed" }])),
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       "inline:submitResolves": () => false,          // the given submit ref is orphaned
       _detectSubmitPage: () => ({ mmid: "77", label: "Create" }),
       "inline:submitSnap": () => (snapI++ === 0
@@ -1009,7 +1009,7 @@ const FIELDS3 = () => ([
   await test("click auto-escalation", async () => {
     resetState();
     setStubs({
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       // The click-effect snapshot is now a NAMED function (_clickEffectPage) rather
       // than two inline copies, because the verdict needs the target's DECLARED
       // state and an inline arrow cannot be given the selector. This stub is what
@@ -1041,7 +1041,7 @@ const FIELDS3 = () => ([
     resetState();
     let i = 0;
     setStubs({
-      _highlightPage: () => true,
+      _agentOverlayPage: () => true,
       // Same counts and text both times; only the target's declared state moves.
       _clickEffectPage: () => (i++ === 0
         ? { n: 100, txt: 1000, st: "c:false" }
