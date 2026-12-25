@@ -739,52 +739,290 @@ function resolveFrameSelector(selector) {
 // always dispatches in top-document coords, so in-frame rects need this added.
 const _frameShells = new Map();
 
-// --------------------- live element highlight (S4) ---------------------
-// Pulses a colored outline on whichever element the agent is about to touch,
-// so the user can see what's happening on their actual screen in real time —
-// instead of staring at a terminal log and wondering which button got clicked.
-function _highlightPage(selector, kind) {
-  // Registry-first resolve: [mmid='N'] may target an element inside an open
-  // shadow root, which document.querySelector cannot reach. window.__mmidReg is
-  // rebuilt by every collection walk (see _collectInteractivePage).
-  const q = (s) => { try { const m = /mmid=['"]?([^'"\]]+)/.exec(s || ''); const r = window.__mmidReg; if (m && r) { const n = r.get(m[1]); if (n && n.isConnected) return n; } } catch (e) {} return document.querySelector(s); };
-  const el = q(selector);
-  if (!el) return false;
-  // Inject the style into the element's OWN document — for elements inside
-  // same-origin iframes, a top-document stylesheet can't style them.
-  const doc = el.ownerDocument || document;
-  if (!doc.getElementById('__chromebridge_hl_style__')) {
-    const s = doc.createElement('style');
-    s.id = '__chromebridge_hl_style__';
-    s.textContent = `
-      @keyframes __ab_pulse__ {
-        0%   { box-shadow: 0 0 0 0   var(--ab-color, rgba(255,64,64,.85)), 0 0 0 0 var(--ab-color, rgba(255,64,64,.85)); }
-        50%  { box-shadow: 0 0 0 4px var(--ab-color, rgba(255,64,64,.85)), 0 0 12px 4px var(--ab-color, rgba(255,64,64,.45)); }
-        100% { box-shadow: 0 0 0 0   var(--ab-color, rgba(255,64,64,0)),   0 0 0 0 var(--ab-color, rgba(255,64,64,0)); }
-      }
-      .__ab_highlight__ {
-        outline: 2px solid var(--ab-color, rgba(255,64,64,.85)) !important;
-        outline-offset: 1px !important;
-        animation: __ab_pulse__ 0.9s ease-out 1 !important;
-        z-index: 2147483647 !important;
-      }`;
-    doc.documentElement.appendChild(s);
-  }
-  const color = ({ click: 'rgba(64,180,255,.9)',
-                   type:  'rgba(120,255,64,.9)',
-                   submit:'rgba(255,180,64,.95)' })[kind] || 'rgba(255,64,64,.9)';
-  el.style.setProperty('--ab-color', color);
-  el.classList.add('__ab_highlight__');
-  setTimeout(() => { try { el.classList.remove('__ab_highlight__'); } catch (e) {} }, 1000);
-  return true;
+// --------------------- on-page agent overlay (S4) ---------------------
+//
+// WHAT THE USER SEES while the agent works in their own browser. The version
+// this replaced wrote TWO attributes on the TARGET ELEMENT itself —
+// `el.classList.add('__ab_highlight__')` and `el.style.setProperty('--ab-color')`
+// — and three measurements say that is the wrong mechanism, not just an
+// unpolished one. `tools/audit_highlight_cost.py` has them all:
+//
+//   1. IT CHANGED THE LISTING. `shapeOf` keys a fold group on tag + role + type
+//      + the sorted CLASS LIST, so adding a class to one of twelve identical
+//      siblings EJECTED it from the fold: measured 12x -> 11x + a loose row.
+//      #27 records this exact defect from the other direction ("the chosen
+//      option's extra state class split three siblings into runs of 2 and 1").
+//      A representation that changes depending on what the agent clicked a
+//      moment ago is a representation of the agent, not of the page.
+//
+//   2. IT READ AS PAGE CHURN. The add and the remove are 1000ms apart, i.e. two
+//      different MutationObserver batches, so listener_tag.js's net-zero rule
+//      (which is per-batch, by construction) cannot collapse them. Measured at
+//      2 `@class` records per action, forever. #70 fixed precisely this class of
+//      defect for `get_page_text`'s hide-read-restore; this was the same bug one
+//      attribute over, in the code whose job is to be seen rather than noticed.
+//
+//   3. NOTHING IT DREW COULD MOVE. Measured in the user's real Chrome, in a real
+//      agent tab, over 7 seconds: `visibilityState` hidden, `hasFocus()` false,
+//      **zero rAF frames per 600ms sample**, and a 600ms CSS transition still
+//      reading 0 of 300px at t+7s. `setTimeout` is clamped to 1000ms. The agent's
+//      tab is hidden BY DESIGN (#12, and PRINCIPLES 21 says it must stay that
+//      way), so a `@keyframes` pulse is not merely unseen, it never runs.
+//
+// So this does not animate, and that is a measurement rather than a taste.
+// What it draws instead is STATE: where the agent last acted, what it did, and
+// whether a session is live — each correct the instant it is set, and therefore
+// correct whenever the user switches to the tab and looks. That is also where
+// the value is: a 1s pulse requires the user to be watching at that exact
+// instant, which in a tab that is hidden by design is almost never.
+// Claude-in-Chrome's own reimplementation and onyx's agent cursor independently
+// landed on the same conclusion from the other end — both keep a viewport glow
+// alive for 20-30s after the last action, and onyx skips its cursor glide
+// entirely when the tab is not showing ("a tab behind another one costs no
+// time"). For us that is not an optimisation, it is the only mode there is.
+//
+// HOW IT STAYS OUT OF THE REPRESENTATION, which is the part that had to be
+// designed rather than copied:
+//
+//   * `aria-hidden="true"` on the host. The collector DROPS an aria-hidden
+//     subtree (`_drop(el, 'aria-hidden')`, a permitted delete reason), so the
+//     host, its <svg> and its text are absent from the listing AND from the
+//     structured array. Measured, all three: false. This is a DECLARATION, which
+//     is how everything else in this codebase decides what exists (PRINCIPLES 1).
+//
+//   * NOT the trick the comparable products use. open-claude-in-chrome hides its
+//     overlay in a CLOSED shadow root because ITS reader cannot pierce one. Ours
+//     can: listener_tag.js captures every closed root at `attachShadow` and nine
+//     traversal sites read `|| el.__abClosedRoot` (#31). Measured here too —
+//     a closed root's contents come back in our own collector's output. The
+//     shadow root below is for CSS isolation from the page, nothing more; the
+//     exclusion is carried entirely by `aria-hidden`.
+//
+//   * EVERY UPDATE AFTER CREATION IS CSSOM, NOT DOM. Geometry, colour, label and
+//     visibility are custom properties on a rule inside our own stylesheet, and
+//     mutating `sheet.cssRules[i].style` changes no node and no attribute, so
+//     MutationObserver never sees it. The label is rendered with
+//     `content: var(--cb-label)` for the same reason. Creation costs a handful
+//     of records once per document; every action after that costs ZERO, against
+//     the 2-per-action-forever it replaces.
+//
+//   * `pointer-events: none` throughout, so `elementsFromPoint` skips it and the
+//     occlusion pre-flight in `_rectForPage` cannot mistake it for a blocker.
+//     That is the highest-risk property here — an overlay that lands in the hit
+//     stack would make the strict action path refuse EVERY click — so it is
+//     pinned by a check rather than trusted (OV7 in tools/test_overlay.py).
+//
+// COLOUR IS THE PANEL'S. `k-read` blue / `k-act` accent / `k-nav` neutral /
+// `k-exec` warn are panel.html's own op colours, so the ring on the page and the
+// chip in the Activity feed are the same colour for the same operation. The code
+// this replaced used an unrelated palette in which `click` was blue on the page
+// and orange in the panel.
+function _agentOverlayPage(selector, kind, px, py, label, ttlMs) {
+  try {
+    // Registry-first resolve: [mmid='N'] may target an element inside an open
+    // shadow root, which document.querySelector cannot reach. window.__mmidReg is
+    // rebuilt by every collection walk (see _collectInteractivePage).
+    const q = (s) => {
+      if (!s) return null;
+      try {
+        const m = /mmid=['"]?([^'"\]]+)/.exec(s);
+        const r = window.__mmidReg;
+        if (m && r) { const n = r.get(m[1]); if (n && n.isConnected) return n; }
+      } catch (e) {}
+      try { return document.querySelector(s); } catch (e) { return null; }
+    };
+    const el = q(selector);
+    // A coordinate action (computer click/scroll by x,y) has NO selector and was
+    // invisible to the old highlight entirely — one of the gaps this closes.
+    if (!el && (px == null || py == null)) return false;
+
+    // DELIBERATELY NO scrollIntoView. `_rectForPage` scrolls because it is about
+    // to dispatch at a coordinate; drawing must never move the page under the
+    // user, and #30 had to add a whole note to the action path for exactly that.
+    let box = null;
+    if (el) {
+      try {
+        const r = el.getBoundingClientRect();
+        if (r && (r.width || r.height)) box = r;
+      } catch (e) {}
+    }
+
+    const COLORS = {
+      // panel.html .op.k-read / k-act / k-nav / k-exec — KEEP IN SYNC.
+      read: '#6E9BFF', act: '#FF6B35', nav: '#C9C9D1', exec: '#E5B567',
+    };
+    const KIND = ({
+      click: 'act', type: 'act', submit: 'act', upload: 'act',
+      read: 'read', navigate: 'nav', exec: 'exec',
+    })[kind] || 'act';
+    const color = COLORS[KIND];
+
+    const HOSTID = '__chromebridge_agent_overlay__';
+    let host = document.getElementById(HOSTID);
+    let st = host && host.__cbRule;
+
+    if (!st) {
+      host = document.createElement('div');
+      host.id = HOSTID;
+      // THE EXCLUSION. Everything else here is presentation; this line is why
+      // the overlay is absent from read_page, find and get_page_text.
+      host.setAttribute('aria-hidden', 'true');
+      const root = host.attachShadow({ mode: 'closed' });
+      const sheet = document.createElement('style');
+      sheet.textContent = [
+        /* `all: initial` blocks the page's inherited font/colour from reaching
+           the overlay — shadow DOM isolates rules, not inheritance. It also
+           resets `pointer-events` to auto, which is why the rest of this rule
+           exists: the live probe found the HOST reporting `pointer-events:auto`
+           while everything inside it was correctly `none`. Nothing was hit —
+           `all:initial` also makes the host `display:inline`, so an empty host
+           is zero-sized and `elementsFromPoint` skipped it anyway — but that is
+           luck rather than design, and the one property whose failure mode is
+           "the action path refuses EVERY click" does not get to rest on it. */
+        ':host{all:initial!important;position:fixed!important;inset:0!important;',
+        'display:block!important;pointer-events:none!important;z-index:2147483647!important;}',
+        '.r{position:fixed;inset:0;pointer-events:none;z-index:2147483647;',
+        'contain:layout style size;',
+        "font:500 11px/1.45 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;",
+        '--c:#FF6B35;--tx:0px;--ty:0px;--tw:0px;--th:0px;--cx:-9999px;--cy:-9999px;',
+        '--lab:"";--boxd:none;--curd:none;--frame:0;--dur:0s;',
+        '--capl:17px;--capt:15px;--captx:0;}',
+        /* The ring over the element. A 2px stroke plus a 1px dark outline so it
+           reads on a light AND a dark page without knowing which it is on. */
+        '.box{position:fixed;left:var(--tx);top:var(--ty);width:var(--tw);height:var(--th);',
+        'display:var(--boxd);border:2px solid var(--c);border-radius:7px;',
+        'box-shadow:0 0 0 1px rgba(0,0,0,.45),0 0 0 4px color-mix(in srgb,var(--c) 22%,transparent),',
+        '0 6px 22px -6px color-mix(in srgb,var(--c) 70%,transparent);',
+        'transition:left var(--dur) ease,top var(--dur) ease,width var(--dur) ease,height var(--dur) ease;}',
+        /* The cursor: where the action landed. It JUMPS unless the tab is
+           actually being watched, because --dur is 0s whenever it is not. */
+        '.cur{position:fixed;left:var(--cx);top:var(--cy);display:var(--curd);',
+        'transition:left var(--dur) ease,top var(--dur) ease;}',
+        '.cur svg{display:block;filter:drop-shadow(0 1px 4px rgba(0,0,0,.55));}',
+        /* The op name, rendered from a custom property so updating it is CSSOM
+           and not a characterData mutation. */
+        /* --capl/--capt/--captx flip the pill back inside the viewport near an
+           edge. Without them a click in the bottom-right corner — which is where
+           half the "Accept" and "Continue" buttons on the web live — drew the
+           one piece of text that says WHAT HAPPENED half off the screen. Caught
+           in the first screenshot of this overlay, not by review. */
+        '.cap{position:absolute;left:var(--capl);top:var(--capt);white-space:nowrap;',
+        'transform:translateX(var(--captx));',
+        'padding:2px 7px;border-radius:999px;color:#fff;background:var(--c);',
+        'box-shadow:0 1px 6px rgba(0,0,0,.45);letter-spacing:.01em;}',
+        '.cap::after{content:var(--lab);}',
+        /* The session frame: the one thing that answers "is Claude in this tab?"
+           for a user who just switched to it. */
+        '.frame{position:fixed;inset:0;pointer-events:none;opacity:var(--frame);',
+        'box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--c) 42%,transparent),',
+        'inset 0 0 26px -6px color-mix(in srgb,var(--c) 34%,transparent);}',
+      ].join('');
+      const wrap = document.createElement('div');
+      wrap.className = 'r';
+      wrap.innerHTML =
+        '<div class="frame"></div><div class="box"></div>' +
+        '<div class="cur"><svg width="15" height="19" viewBox="0 0 15 19" fill="none">' +
+        '<path d="M1.2 1.1 L13.2 10.1 L7.6 10.6 L10.1 16.3 L7.3 17.4 L4.8 11.7 L1.2 15.0 Z" ' +
+        'fill="var(--c)" stroke="rgba(0,0,0,.55)" stroke-width="1.1" stroke-linejoin="round"/></svg>' +
+        '<span class="cap"></span></div>';
+      root.appendChild(sheet);
+      root.appendChild(wrap);
+      document.documentElement.appendChild(host);
+      // The live CSSOM rule. Everything from here on mutates THIS and never the
+      // DOM, which is what keeps the readiness ring quiet.
+      let rule = null;
+      try {
+        for (const r of sheet.sheet.cssRules) { if (r.selectorText === '.r') { rule = r; break; } }
+      } catch (e) {}
+      if (!rule) { try { host.remove(); } catch (e) {} return false; }
+      st = { rule, timer: 0 };
+      try { Object.defineProperty(host, '__cbRule', { value: st, configurable: true }); }
+      catch (e) { return false; }
+    }
+
+    const s = st.rule.style;
+    const set = (k, v) => { try { s.setProperty(k, v); } catch (e) {} };
+
+    set('--c', color);
+    // MOTION ONLY WHEN SOMEONE IS WATCHING. Measured: in a hidden tab a CSS
+    // transition does not advance at all (0 of 300px after 7s), so leaving it on
+    // would mean the overlay animates LATE, from a stale position, the moment
+    // the user switches over. 0s there is both honest and the only correct value.
+    set('--dur', document.visibilityState === 'visible' ? '.16s' : '0s');
+
+    if (box) {
+      set('--tx', Math.round(box.left) + 'px');
+      set('--ty', Math.round(box.top) + 'px');
+      set('--tw', Math.round(box.width) + 'px');
+      set('--th', Math.round(box.height) + 'px');
+      set('--boxd', 'block');
+    } else {
+      set('--boxd', 'none');
+    }
+
+    // The cursor goes to the coordinate the action used, or the centre of the
+    // element's box when there isn't one — which is where a ref click lands.
+    const cx = (px != null) ? px : (box ? box.left + box.width / 2 : null);
+    const cy = (py != null) ? py : (box ? box.top + box.height / 2 : null);
+    if (cx != null && cy != null) {
+      set('--cx', Math.round(cx) + 'px');
+      set('--cy', Math.round(cy) + 'px');
+      set('--curd', 'block');
+      // Keep the pill on screen. Measured against the viewport rather than
+      // against the pill, whose width we cannot know without reading layout
+      // back — 170px is a bound on 48 characters at this size, and erring wide
+      // only flips it slightly early.
+      const vw = window.innerWidth || 1024, vh = window.innerHeight || 768;
+      set('--capt', (cy > vh - 38) ? '-22px' : '15px');
+      set('--capl', (cx > vw - 170) ? '9px' : '17px');
+      set('--captx', (cx > vw - 170) ? '-100%' : '0');
+    } else {
+      set('--curd', 'none');
+    }
+
+    // JSON.stringify gives a correctly escaped CSS string for every character
+    // except a raw newline, which is why control characters go first. Without
+    // this a label could close the string and inject a declaration.
+    const text = String(label == null ? (kind || '') : label).replace(/[\u0000-\u001F\u007F]/g, ' ');
+    set('--lab', JSON.stringify(text.slice(0, 48)));
+    set('--frame', '1');
+
+    // IDLE. setTimeout is clamped to ~1000ms in this tab, which is irrelevant at
+    // this scale. The host is HIDDEN rather than removed, so the one childList
+    // record creation costs is paid once per document and never again.
+    try { clearTimeout(st.timer); } catch (e) {}
+    const ttl = (typeof ttlMs === 'number' && ttlMs > 0) ? ttlMs : 20000;
+    st.timer = setTimeout(() => {
+      try { s.setProperty('--frame', '0'); s.setProperty('--boxd', 'none'); s.setProperty('--curd', 'none'); }
+      catch (e) {}
+    }, ttl);
+    return true;
+  } catch (e) { return false; }
 }
 
-async function highlightInTab(tabId, selector, kind) {
+// `selector` may be null for a coordinate action; `opts` may carry {x, y, label}.
+async function highlightInTab(tabId, selector, kind, opts) {
   // Best-effort — never block an action because of UI sugar.
   try {
+    if (!(await overlayEnabled())) return;
+    const o = opts || {};
     const rt = resolveFrameSelector(selector);
-    await runInTab(tabId, _highlightPage, [rt.selector, kind], rt.frameId);
+    await runInTab(tabId, _agentOverlayPage,
+      [rt.selector, kind, o.x == null ? null : o.x, o.y == null ? null : o.y,
+       o.label == null ? null : o.label, null],
+      rt.frameId);
   } catch (e) {}
+}
+
+// The user's switch, read from storage on every call for the same reason the
+// permission gate re-reads its own (PRINCIPLES 20): a preference that takes
+// effect on the NEXT action rather than the next worker is not a switch. Absent
+// means on — the overlay is the visible half of "you can see what it is doing".
+async function overlayEnabled() {
+  try {
+    const st = await chrome.storage.local.get('bridge_overlay');
+    return st.bridge_overlay !== false;
+  } catch (e) { return true; }
 }
 
 // --------------------- MCP tab group ----------------------------------------
@@ -2202,6 +2440,17 @@ const clickKinds = { left_click: ["left", 1], right_click: ["right", 1], double_
         + `clicked. Re-read and act on the ref you see now. An ordinary click `
         + `reports the same change and proceeds; a submit cannot be taken back.`;
     }
+    // THE COORDINATE PATH HAD NO FEEDBACK AT ALL. Every `highlightInTab` call
+    // site took a SELECTOR, so `computer(left_click, coordinate=[x,y])` — the
+    // one action with no ref, and therefore the one a watching user has least
+    // chance of explaining to themselves — drew nothing.
+    //
+    // x/y go through ONLY when there is no selector. They are top-document
+    // coordinates; a ref in a cross-origin frame draws inside THAT frame, where
+    // the element's own rect is right and a top-document point would not be.
+    await highlightInTab(t.id, params.selector || null, 'click',
+      params.selector ? { label: action } : { x: pt.x, y: pt.y, label: action });
+
     // BEFORE dispatch, and AFTER the attach+settle above, which is the only moment
     // the answer is true: fix #10's ordering exists because the infobar shifts the
     // page on attach, so a hit test taken any earlier describes a layout that no
@@ -17195,6 +17444,30 @@ async function handleOp({ id, op, params }) {
             }
             return out;
           }, [textJobs]) || {};
+
+          // A PLAIN TEXT FORM HAD NEVER DRAWN ANYTHING. The per-field highlight
+          // below sits after `if (kind === 'text') continue`, so every text
+          // field — which is most of what fill_form writes, and the single
+          // action a watching user most wants to see — skipped it. Pre-existing
+          // and invisible to every fixture: found only by driving the real tool
+          // through the real router in tools/audit_overlay_live.py, which is
+          // PRINCIPLES 13's untested link behaving exactly as advertised.
+          //
+          // ONE call, not one per field: text writes are deliberately batched
+          // into a single script (fix #5, because typing into field A orphans
+          // the mmids of B..N), and N injections would undo that economy for
+          // decoration. The LAST field is the one drawn, because that is where
+          // the fill ended and where a submit highlight will follow.
+          try {
+            const _lastText = textJobs[textJobs.length - 1];
+            if (_lastText) {
+              const _ls = ffFrame !== null
+                ? `[mmid='f${ffFrame}:${(/\d+/.exec(_lastText.selector) || [''])[0]}']`
+                : _lastText.selector;
+              await highlightInTab(t.id, _ls, 'type',
+                { label: textJobs.length > 1 ? `fill_form ${textJobs.length} fields` : 'fill_form' });
+            }
+          } catch (e) {}
         }
 
         // 2) Non-text fields one-by-one (comboboxes/native selects/checkboxes

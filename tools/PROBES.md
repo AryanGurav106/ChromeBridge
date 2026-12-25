@@ -62,6 +62,7 @@ that have never been shown capable of coming out differently.
 | `audit_frames.py` | — | Page-level scans and the iframe boundary -- exposure, and what a fix would cost. |
 | `audit_frames_live.py` | yes | Cross-origin iframes, driven through the REAL extension -- and the claim that |
 | `audit_generality_live.py` | yes | Live, out-of-sample identity-loss probe for the DOM collector. |
+| `audit_highlight_cost.py` | yes | What the on-page highlight costs the representation, and what the agent's tab can animate. |
 | `audit_hover_stage.py` | yes | Hover-revealed content: does the collector see what the mouse made appear? |
 | `audit_href_rung.py` | — | Should a link's DESTINATION be a descriptor rung, and ahead of its name? |
 | `audit_m2w_misses.py` | — | The nine Mind2Web misses: is each one a GAP, or a decided trade-off? |
@@ -70,6 +71,7 @@ that have never been shown capable of coming out differently.
 | `audit_observe_act_extra.py` | — | --drift and --cost halves of audit_observe_act_gap.py (kept apart so the matrix stays readable). |
 | `audit_observe_act_gap.py` | — | Exposure matrix for the OBSERVE-TO-ACT gap (docs/OPEN.md item 1). |
 | `audit_opacity.py` | — | `opacity:0` — what the collector deletes for it, and whether Chrome agrees. |
+| `audit_overlay_live.py` | yes | The on-page overlay, driven through the REAL extension, bridge and op router. |
 | `audit_pattern_surface.py` | yes | Audit of the NON-REGEX pattern surface, classified by how each site fails. |
 | `audit_patterns.py` | — | Static audit of every pattern-match in the collector, classified by how it fails. |
 | `audit_pending_timers.py` | — | Would a PENDING-TIMER signal catch the late paint, or fire on every page? |
@@ -95,4 +97,4 @@ that have never been shown capable of coming out differently.
 
 ---
 
-68 probes, 25 with a selftest (37%).
+70 probes, 27 with a selftest (39%).

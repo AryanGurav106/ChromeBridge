@@ -288,14 +288,54 @@ body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { backgrou
   box-shadow: 0 1px 3px rgba(0,0,0,.4);
   transition: transform .2s var(--ease);
 }
-.switch[aria-checked="true"] {
+/* SCOPED TO #pause_btn, not to .switch. These rules say "checked means WARNING",
+   which is true of the pause switch and of nothing else: the settings switch
+   below uses checked to mean ON, and inheriting amber here would have told the
+   user that having the overlay enabled is a caution state. The two `#pause_label`
+   rules were pause-specific already. */
+#pause_btn[aria-checked="true"] {
   background: var(--warn-tint);
   border-color: var(--warn-line);
   color: var(--warn);
 }
-.switch[aria-checked="true"] #pause_label::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-tint); animation: pulse 1.6s ease-in-out infinite; }
-.switch[aria-checked="true"] .track { background: var(--warn); }
-.switch[aria-checked="true"] .knob { transform: translateX(14px); background: #1A1408; box-shadow: none; }
+#pause_btn[aria-checked="true"] #pause_label::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-tint); animation: pulse 1.6s ease-in-out infinite; }
+#pause_btn[aria-checked="true"] .track { background: var(--warn); }
+#pause_btn[aria-checked="true"] .knob { transform: translateX(14px); background: #1A1408; box-shadow: none; }
+
+/* ---------- a settings row that carries a switch ------------------------- */
+.opt {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin-top: 14px; padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.opt-text { min-width: 0; }
+.opt-text label { display: block; margin: 0 0 3px; color: var(--text); font-size: 12.5px; font-weight: 500; }
+.opt-text p { margin: 0; color: var(--text-3); font-size: 11.5px; line-height: 1.45; }
+.switch.sm { height: 24px; padding: 0 3px; gap: 0; margin-top: 1px; }
+.switch.sm .knob {
+  position: relative; top: 0; left: 0;
+  width: 14px; height: 14px; margin: 0 2px;
+  transition: transform .2s var(--ease), background .2s ease;
+}
+.switch.sm { width: 38px; }
+.switch.sm[aria-checked="true"] {
+  background: var(--acc-tint); border-color: var(--acc-line);
+}
+.switch.sm[aria-checked="true"] .knob { transform: translateX(14px); background: var(--acc); box-shadow: 0 0 0 3px var(--acc-tint); }
+.switch.sm[aria-checked="false"] .knob { background: var(--text-3); box-shadow: none; }
+
+/* ---------- the live dot on "Acting on" ---------------------------------- */
+/* An animation in the PANEL is free: this is a document the user has open and
+   is looking at. The same animation ON THE PAGE is impossible — the agent's tab
+   is hidden by design and delivers zero frames. The asymmetry is deliberate and
+   is the whole argument of docs/research/UI-AGENT-FEEDBACK-2026-12.md. */
+.livedot {
+  width: 6px; height: 6px; flex: none; border-radius: 50%;
+  background: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-tint);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .livedot { animation: none; } }
 
 /* ---------- cards -------------------------------------------------------- */
 main.wrap { padding-top: 12px; display: grid; gap: 10px; }
@@ -1061,6 +1101,13 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
       </svg>
       <div class="label" id="tab-h">Acting on</div>
       <span class="sum-meta" id="tab_meta">
+        <!-- Lit for the same ~20s window the on-page overlay keeps its session
+             frame alive, so the panel and the page agree about when a session is
+             live. Animating HERE is fine and animating on the page is not: the
+             panel is a document the user is looking at, while the agent's tab is
+             hidden by design and delivers zero frames (#12, and the measurement
+             in docs/research/UI-AGENT-FEEDBACK-2026-12.md). -->
+        <span class="livedot" id="live_dot" hidden aria-hidden="true"></span>
         <span class="op" id="last_op">—</span>
         <span class="when" id="last_ts">—</span>
       </span>
@@ -1232,6 +1279,22 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
       </div>
 
       <button class="btn-primary btn-block" id="save">Save &amp; Connect</button>
+
+      <!-- The visible half of "you can see what it is doing". Default ON, and
+           read from storage on every action rather than cached, so turning it
+           off takes effect on the NEXT action rather than the next worker —
+           the same rule the permission gate follows for the same reason. -->
+      <div class="opt">
+        <div class="opt-text">
+          <label for="overlay_on">Show activity on the page</label>
+          <p>Marks the element Claude just touched, in the tab itself. Nothing is
+             added to what Claude reads.</p>
+        </div>
+        <button class="switch sm" id="overlay_on" role="switch" aria-checked="true"
+                aria-label="Show activity on the page">
+          <span class="knob" aria-hidden="true"></span>
+        </button>
+      </div>
     </div>
   </details>
 

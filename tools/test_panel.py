@@ -151,6 +151,50 @@ async def main():
               "delivered" in txt.lower() and "waiting" in txt.lower(), txt.replace("\n", " | "))
 
         check("PN15 still no page errors after driving it", not errors, "; ".join(errors[:2]))
+
+        # ---- the on-page overlay switch, and the live dot -------------------
+        # A SECOND page, because both need seeded storage BEFORE first paint and
+        # the panel reads it once in init(). The live dot in particular cannot be
+        # tested on the page above: with no bridge_last_action, paintAction()
+        # returns early and the dot is never painted either way.
+        async def fresh(seed):
+            p2 = await b.new_page()
+            errs = []
+            p2.on("pageerror", lambda e: errs.append(str(e)))
+            await p2.add_init_script(STUB + seed)
+            await p2.goto((ROOT / "extension" / "panel.html").as_uri())
+            await p2.wait_for_timeout(350)
+            return p2, errs
+
+        RECENT = ('window.__storage.bridge_last_action = '
+                  '{op:"fill_form", tab_title:"t", tab_url:"https://e.test/x", ts: Date.now()-3000};')
+        OLD = ('window.__storage.bridge_last_action = '
+               '{op:"fill_form", tab_title:"t", tab_url:"https://e.test/x", ts: Date.now()-600000};')
+
+        p2, e2 = await fresh(RECENT)
+        check("PN16 the overlay switch defaults ON when nothing is stored",
+              await p2.locator("#overlay_on").get_attribute("aria-checked") == "true")
+        check("PN17 a recent action lights the live dot",
+              await p2.locator("#live_dot").is_visible())
+        await p2.click("#overlay_on")
+        await p2.wait_for_timeout(150)
+        stored = await p2.evaluate("() => window.__storage.bridge_overlay")
+        check("PN18 turning it off writes bridge_overlay=false, which is what the worker reads",
+              stored is False and
+              await p2.locator("#overlay_on").get_attribute("aria-checked") == "false",
+              f"stored={stored!r}")
+        check("PN19 no page errors on the seeded panel", not e2, "; ".join(e2[:2]))
+        await p2.close()
+
+        # CONTROL. Without this, "always show the dot" and "always default ON"
+        # would both satisfy the three checks above and mean nothing.
+        p3, _ = await fresh(OLD + "window.__storage.bridge_overlay = false;")
+        check("PN20 CONTROL: a 10-minute-old action does NOT light the live dot",
+              await p3.locator("#live_dot").is_hidden())
+        check("PN21 CONTROL: a stored false is reflected, so the switch is not painted ON blindly",
+              await p3.locator("#overlay_on").get_attribute("aria-checked") == "false")
+        await p3.close()
+
         await b.close()
 
     print(f"\n{TOTAL[0] - len(fails)}/{TOTAL[0]} panel checks passed."
