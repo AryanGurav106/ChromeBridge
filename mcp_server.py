@@ -4032,16 +4032,27 @@ async def browser_batch(
         try:
             _sig = inspect.signature(fn)
             _given = set((item.get("input") or {}).keys())
-            if _will_have_tab:
-                _given = _given | {"tabId"}
             _accepted = set(_sig.parameters)
+            # The flag belongs to the MISSING check below and NOT to this one.
+            # Folding it into `_given` here made `tabId` an UNKNOWN argument for
+            # any tool that does not take one -- and `tabs_create_mcp` takes no
+            # arguments at all, so in a panel chat (where `_will_have_tab` is
+            # true from step 0) EVERY batch containing a create was refused with
+            # "got unexpected argument tabId". Measured in the first real use:
+            # the chat gave up on batching after four refusals and opened four
+            # tabs one call at a time, ~8 calls for what #46 made one.
             _unknown = _given - _accepted
             if _unknown:
                 return [TextContent(type="text", text=(
                     f"[{i}] REFUSED: {name} got unexpected argument(s) {', '.join(sorted(_unknown))} — "
                     f"NOTHING in this batch ran. {name} accepts: {', '.join(sorted(_accepted))}."))]
+            # ...and here it applies, but only to a tool that ACTUALLY TAKES a
+            # tabId. A create step earlier in this batch, or a panel chat's own
+            # home tab, will supply it.
+            _supplied = _given | ({"tabId"} if (_will_have_tab and "tabId" in _accepted)
+                                  else set())
             _missing = [p for p, v in _sig.parameters.items()
-                        if v.default is inspect.Parameter.empty and p not in _given]
+                        if v.default is inspect.Parameter.empty and p not in _supplied]
             if _missing:
                 # NAME THE TAB THE SERVER ALREADY KNOWS. The documented opener
                 # is `[tabs_create_mcp, navigate, read_page]` with tabId omitted

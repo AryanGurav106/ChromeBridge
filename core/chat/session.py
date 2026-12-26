@@ -372,10 +372,30 @@ class ChatSession:
             if self._busy:
                 self._busy = False
                 tail = "; ".join(self._stderr_tail[-3:])
+                # THE EXIT CODE, because without it three different problems
+                # read as one sentence. Seen live on the first real task: the
+                # panel said "exited mid-answer" and NOTHING else, because the
+                # child wrote nothing to stderr -- so the one fact that was
+                # knowable (how it ended) was the one fact not reported.
+                #   0        it chose to stop -- its own limit, not a crash
+                #   >0       it crashed, and `code` is what to look up
+                #   negative killed by that signal (-9 is the OOM killer)
+                # A code we cannot read is reported as unknown rather than
+                # guessed at, which is this project's rule for every other
+                # probe that cannot see.
+                try:
+                    rc = self._proc.returncode if self._proc is not None else None
+                except Exception:
+                    rc = None
+                how = (f"exit code {rc}" if isinstance(rc, int) and rc >= 0
+                       else f"killed by signal {-rc}" if isinstance(rc, int)
+                       else "exit code unknown")
+                why = "; ".join(x for x in (how, tail) if x)
                 await self._emit({
                     "kind": "error",
-                    "text": ("the chat agent exited mid-answer"
-                             + (f" ({tail})" if tail else "")),
+                    "text": f"the chat agent exited mid-answer ({why}). "
+                            "Ask again to start a fresh one — the transcript "
+                            "above is kept, but it will not remember it.",
                 })
                 await self._emit({"kind": "done"})
 

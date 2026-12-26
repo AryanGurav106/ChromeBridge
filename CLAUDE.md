@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1797 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1800 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1797 checks, ~178s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1800 checks, ~178s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12999,13 +12999,52 @@ granted in the side panel is refused with the same message the agent gets.
     alive. Relabelled, and then shown to discriminate against the arm that
     matters: wired to `stop()`, CH30, CH31 and CH32 all fail.
 
-    Suites: 1797 checks across 24. New — CH30 (the interrupt frame, from what
+    Suites: 1800 checks across 24. New — CH30 (the interrupt frame, from what
     the CHILD received rather than our return value) with CH31/CH32 as its
     controls, PN32-PN34 (the button exists, reaches the WORKER, and disables
     itself) with PN35 the control that the panel never clears its own working
     line, and CS1/CS2 (the `chat_stop` frame on the wire, with the bridge-down
     control). Ablation arms: `interrupt()` no-op fails CH30; Stop-as-kill fails
     CH30/CH31/CH32; the extension at HEAD fails PN32-34 and CS1.
+
+    **AND THE FIRST REAL USE FOUND TWO THINGS NO FIXTURE HAD.** The user sent a
+    four-part browser task through the panel while a terminal session was live
+    -- the simultaneity case #137 and #138 both recorded as untested.
+
+    **WHAT WORKED, measured from the terminal side while it ran:**
+    `controllers_attached` went 0 -> 1, so the chat child attached to the hub
+    rather than binding its own port; my own session served throughout
+    (`bridge_ms_total` continuous, never reset); the chat worked in FIVE tabs
+    of its own, every one annotated `other_session: true` to the hub, while the
+    user's own github tab was neither annotated nor touched; and the ownership
+    refusal fired for real across two independent clients --
+    *"tab 938257089 belongs to another ChromeBridge session
+    (chromebridge-controller) ... This is NOT a site-permission refusal"* --
+    with the unowned tab still readable, which is the control.
+
+    **EVERY BATCH CONTAINING A CREATE WAS REFUSED, IN A PANEL CHAT ONLY.**
+    `_will_have_tab` is true from step 0 there, and it was folded into the
+    UNKNOWN-argument check as well as the missing-argument one -- so
+    `tabs_create_mcp`, which takes NO arguments, was refused for an argument
+    nobody passed: *"got unexpected argument(s) tabId"*. The chat gave up after
+    four refusals and opened four tabs one call at a time, ~8 calls for what
+    #46 made one. The flag belongs to the MISSING check and now applies only to
+    a tool that actually TAKES a tabId. CH33 fails ablated with the live string
+    verbatim; CH34 is the control that a genuinely unknown argument is still
+    refused, so the fix is not "stop checking".
+
+    **THE CHILD EXITED MID-ANSWER AND THE PANEL COULD NOT SAY WHY.** The message
+    carries the stderr tail when there is one, and there was none -- so it read
+    "the chat agent exited mid-answer" and nothing else, while the one fact that
+    WAS knowable, the exit code, went unreported. A clean exit (its own limit),
+    a crash, and a kill are three different problems and all three printed the
+    same sentence. **The cause is NOT diagnosed and is not guessed at** (#50):
+    what changed is that the next occurrence arrives with `exit code N` /
+    `killed by signal N` / `exit code unknown`, and says the transcript is kept
+    while a fresh child will not remember it. CH35 pins it, and it had to be
+    added because CH25 asserted only the event KINDS -- the code would otherwise
+    have been computed and asserted by nothing, which is the half-contract this
+    codebase has deleted five times.
 
 ## Debugging starting points
 

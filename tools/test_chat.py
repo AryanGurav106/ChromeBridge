@@ -194,6 +194,32 @@ async def main():
     check("CH10 PANEL_CHAT is read from the environment the hub sets",
           M.PANEL_CHAT is True)
 
+    # ---- the batch pre-flight must not refuse a chat's own opener ----------
+    # FOUND IN THE FIRST REAL USE, not by a fixture: the chat reported "the
+    # batch form rejected opening tabs" and opened four tabs one call at a
+    # time. `_will_have_tab` is true from step 0 in a panel chat, and it was
+    # being folded into the UNKNOWN-argument check as well as the missing one
+    # -- so `tabs_create_mcp`, which takes NO arguments, was refused for an
+    # argument nobody passed.
+    _preflight = [
+        {"name": "tabs_create_mcp", "input": {}},
+        {"name": "navigate", "input": {"url": "https://example.com"}},
+        {"name": "read_page", "input": {}},
+    ]
+    out = await M.browser_batch.fn(_preflight) if hasattr(M.browser_batch, "fn") \
+        else await M.browser_batch(_preflight)
+    txt = "".join(getattr(c, "text", "") for c in out) if isinstance(out, list) else str(out)
+    check("CH33 a panel chat's own opener survives the batch pre-flight — "
+          "tabs_create_mcp takes no arguments, so a forced tabId made it an "
+          "UNKNOWN one and every batch with a create was refused",
+          "unexpected argument" not in txt, txt[:150])
+    check("CH34 CONTROL a genuinely unknown argument is STILL refused, so the "
+          "fix is not 'stop checking'",
+          "unexpected argument" in "".join(
+              getattr(c, "text", "") for c in (await (
+                  M.browser_batch.fn if hasattr(M.browser_batch, "fn") else M.browser_batch)(
+                  [{"name": "read_page", "input": {"nonsense": 1}}]))))
+
     M._HOME["tab"] = 4242
     M._HOME["lock"] = asyncio.Lock()
     seen = {}
@@ -403,6 +429,16 @@ async def main():
           "left on 'Working…' for ever is the silence this channel must not have",
           any(e["kind"] == "error" for e in got)
           and any(e["kind"] == "done" for e in got), str([e["kind"] for e in got]))
+    # The fake child does `sys.exit(3)`, so the code is knowable and must be
+    # SAID. Without this the exit code is computed and asserted by nothing --
+    # the half-contract this codebase has deleted five times. Seen live: the
+    # panel reported "exited mid-answer" and nothing else, because the child
+    # wrote no stderr, so the one knowable fact went unreported.
+    _died = [e for e in got if e["kind"] == "error"]
+    check("CH35 ...and it says HOW it ended, because a clean exit, a crash and "
+          "a kill are three different problems",
+          bool(_died) and "exit code 3" in _died[-1]["text"],
+          (_died[-1]["text"][:110] if _died else "no error event"))
 
     # ---- serial by construction -------------------------------------------
     script = ROOT / "temp" / "_fake_chat_child.py"
