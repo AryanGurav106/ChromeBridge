@@ -21,7 +21,7 @@ Two kinds of thing live here, and the difference matters:
   --------------------------------------------------
   delta       unit     PASS        3.3s  10/10
   ...
-  22 passed, 0 failed, 0 skipped of 22 suite(s); 1714 checks; 173s
+  23 passed, 0 failed, 0 skipped of 23 suite(s); 1741 checks; 175s
   ALL GREEN
 ```
 
@@ -60,6 +60,7 @@ Discovery is by source inspection, not a hardcoded list — add a
 | `patterns` | python | no `\b` beside a non-ASCII alternative, no ASCII class gating page text, and the auditor still fires |
 | `permissions` | node | the extension's permission/consent gate |
 | `steer` | python | the steering channel: a side-panel message rides the next tool result, exactly once, fenced as the user's words — and never drains where it would be buried |
+| `hub` | python | several clients on one browser: real sockets on an ephemeral port, a faked extension. Two controllers coexist instead of evicting each other, an answer reaches the controller that asked, and one client may not drive another's tab. Needs no Chrome and no network |
 | `truncate` | python | `_truncate` and `get_page_text`: truncation must never remove the payload |
 
 **`browser`** — headless Chromium via Playwright. Each suite extracts the real

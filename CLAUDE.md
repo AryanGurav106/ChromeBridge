@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 22 suites, 1714 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 23 suites, 1741 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -437,9 +437,17 @@ with `OSError: address in use` before serving a single tool. The extension
 1s→15s backoff advances per sweep, not per port), so a bridge on 8766 is still
 found. `PORT_RANGE_SPAN` is duplicated in three places and they must agree:
 `core/bridge/server.py`, `extension/background.js`, `extension/panel.js`.
-What this does NOT give you is two agents on one browser: one Chrome holds one
+~~What this does NOT give you is two agents on one browser: one Chrome holds one
 extension holding one socket, and the sweep stops at the first server that
-answers, so a second session gets a healthy bridge nobody talks to.
+answers, so a second session gets a healthy bridge nobody talks to.~~
+**STALE — FIXED in #137.** A second `mcp_server.py` no longer BINDS a port of
+its own: it finds the hub on the first one and attaches as a CONTROLLER, so the
+sweep stopping at the first server that answers became correct rather than a
+hazard. The span is still walked, for the other reason — a port may be held by
+something that is not a ChromeBridge hub at all, and that one must be walked
+past rather than joined. Two agents on one browser now works; what it does NOT
+give you is parallel-safe browser work (`ORCHESTRATION.md` rule 2), and tab
+ownership is what stops one of them driving the other's tab.
 
 **Protocol version.** The handshake carries `PROTOCOL_VERSION` (currently 1)
 both ways; a mismatch closes with **4001** and the log names both halves. 1008
@@ -507,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 22 suites, 1714 checks, ~173s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 23 suites, 1741 checks, ~175s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -817,10 +825,13 @@ granted in the side panel is refused with the same message the agent gets.
     - **macOS/Linux is untested end to end.** CI runs all 18 suites on Linux and nothing in the
       Python is obviously platform-locked, but nobody has driven a real Chrome from anything but
       Windows 11. Docs say "untested", not "supported" — keep it that way until someone runs it.
-    - **One Chrome, one extension, one socket.** The port span stops a second session from
+    - ~~**One Chrome, one extension, one socket.** The port span stops a second session from
       crashing, not from being useless: the extension's sweep stops at the first server that
       answers, so session two gets a live bridge nobody talks to. It self-heals when session one
-      exits (`_probeOffset` resets and the sweep re-runs).
+      exits (`_probeOffset` resets and the sweep re-runs).~~ **STALE — FIXED in #137:** session
+      two now ATTACHES to session one's bridge as a controller instead of binding a port the
+      extension will never visit. The extension still holds one socket; what changed is that the
+      Python side behind it is no longer one process.
     - ~~**`requirements.txt` hard-pins `pydantic==2.10.4` / `pydantic-core==2.27.2`,** which drags
       `mcp` back to 1.12.4 on a fresh resolve.~~ **STALE — FIXED.** The policy is floors, not
       equalities, with one load-bearing ceiling (`mcp<2.0`: with a bare floor the resolver picks
@@ -13248,3 +13259,134 @@ fixes #1–#10.
     first of which hit the probe-lifetime trap TWICE (it extracted a function
     that was then deleted, and its selftest's firing proof WAS the defect), so
     it now measures whichever function the tree carries and names it.
+
+137. **THE BROWSER CAN NOW BE ASKED A QUESTION — but the prerequisite was a
+    bridge that holds more than one client, and that is all that shipped.** The
+    ask was a two-way chat in the side panel. #69 established the constraint
+    that shapes everything: the arrow points one way, so **nothing in a browser
+    extension can start a model turn**. Design, both rejected routes and the
+    measured gate: `docs/research/PANEL-CHAT-DESIGN-2026-12.md`.
+
+    **PHASE 0 WAS A HARD GATE AND IT WAS MEASURED RATHER THAN ARGUED.** A child
+    `claude -p --input-format stream-json` holds a MULTI-TURN session on one
+    process — turn 2 returned a token turn 1 had stated and never repeated,
+    same `session_id`, exit 0. And the PARENT can hand that child its MCP
+    servers: `--mcp-config` as an **inline JSON string**, `--strict-mcp-config`,
+    **cwd holding no `.mcp.json`**, verified from the dummy server's own marker
+    file rather than from the child's prose (`"source": "dynamic"` — the child
+    itself reports it as parent-injected). Both legs pass, so the rest was worth
+    building. The two dead routes stay dead and are recorded so they are not
+    re-derived: MCP sampling (`client_sampling` false, and a sampling call
+    carries no tool access anyway), and Steer (one-way by design).
+
+    **1(b) DOES NOT BY ITSELF AVOID THE 8766 TRAP, and saying it did would be
+    the flattering reading.** Being able to inject a config only chooses WHICH
+    server the child runs; if that server still binds its own port, the trap is
+    intact — the extension's sweep stops at the first answer, so the child gets
+    a live bridge nobody talks to (#17 by a new road). **What closes it is that
+    a second `mcp_server.py` no longer binds at all.** It finds the hub and
+    attaches. The sweep stopping at the first answer then becomes CORRECT,
+    because that is the hub and the hub is where every controller already is.
+
+    **THE ELECTION IS THE PORT ITSELF.** First to bind is the hub; everyone else
+    joins; a port held by something that is NOT a hub is still walked past,
+    which is the only reason the span survives. **Rejected: a standalone hub
+    daemon** — cleaner in the abstract and worse here, since it adds a process
+    whose lifecycle nobody owns, a new first-run step (`mcp_server.py` is THE
+    entry point), a new failure mode, and a race over who starts it, in exchange
+    for an election the port already gives away. This also fixes the existing
+    two-terminal-sessions failure, which is why the hub was built before the
+    chat rather than with it.
+
+    **NO `PROTOCOL_VERSION` BUMP, and the reason is four facts that all have to
+    hold.** `role` is optional and ABSENT MEANS EXTENSION, so the shipped
+    extension works unreloaded; a newer extension sending `role:"extension"`
+    against an older server has an unknown field ignored; **the frames the
+    extension sees are byte-identical**, because the hub keeps its own id
+    namespace toward it; and a bump forces every user to hand-reload for no
+    behavioural gain, when #17 records a stale extension as the NORMAL
+    condition. An UNKNOWN role is REFUSED (4003) rather than defaulted — a
+    silent default is how a future third role becomes a second executor and
+    evicts the real extension. **`extension/` is untouched by this entire
+    change**, and H14 is what pins that rather than asserting it.
+
+    **MULTIPLEXING THE SOCKET IS NECESSARY AND NOT SUFFICIENT.** Every op takes
+    a `tabId` and nothing checked who created it, so #39's tab-group corruption
+    was reachable the moment two clients could coexist. Ownership lives in the
+    HUB (it routed the request, so it knows who asked; the extension told it
+    which tab appeared — a **declaration**, not a guess), never in
+    `background.js`, which is the permission gate. One group, because it is a
+    user-facing object in their tab strip; per-TAB isolation, because that is
+    the only thing a declaration supports. An op on another live client's tab is
+    REFUSED **naming the owner and saying in as many words that this is NOT a
+    site-permission refusal** — different cause, different recovery. An UNOWNED
+    tab stays usable by anyone (the user's own tabs land there, and refusing
+    them would enforce a guess), a disconnected client's tabs become unowned,
+    and `tabs_context` is ANNOTATED rather than refused, because a client that
+    cannot list anything cannot even name the origin it needs permission for.
+
+    **THE SUITE PASSED 24/24 ON ITS FIRST RUN AND TWO OF ITS CHECKS WERE
+    WORTH NOTHING.** PRINCIPLES 11, caught by ablating rather than by reading:
+    - **H3 passed with the id mapping ABLATED**, because it asserted the
+      extension-visible id "looks like a uuid" — and a controller's own id is a
+      uuid too, so the property distinguished neither arm. It drives a RAW
+      controller with a chosen id now and asserts the two DIFFER.
+    - **H5 passed with the hub's extension-absent branch ABLATED**, because
+      `HubClient` refuses before sending, so the suite was measuring the
+      CLIENT's guard and never reaching the HUB's. H5c sends a raw frame into
+      exactly that window. The hub's branch is not redundant: a controller can
+      legitimately send between the extension dropping and `bridge_state`
+      arriving.
+    - And **two arms CRASHED instead of failing**, so every check after them
+      reported nothing. An `attempt()` helper now makes an ablation arm report.
+
+    **THE ABLATION MATRIX, after the suite was fixed — seven arms, each firing
+    on exactly its own check and nothing else:** no-role-branch → **H1**
+    (`a=False b=False n=0`, which is the pre-change defect reproduced: both
+    controllers evicted); forward-controller-id → H3; no-ownership-refusal →
+    H7/H7b; no-annotation → H11; no-unown-on-exit → H10; no-fail-routed → H6;
+    no-absent-answer → H5c. **The controls — H3b, H4, H8, H9, H12, H14, H19 —
+    pass in every arm**, which is what stops "refuse everything" or "annotate
+    everything" satisfying the suite.
+
+    **END TO END THROUGH REAL PROCESSES, on a port far outside the default span
+    so the user's Chrome is never touched** (PRINCIPLES 13 — the unit suite
+    never crosses `_lifespan` or the MCP stdio handshake): two real
+    `mcp_server.py` over real stdio, the first binds 8930, the second logs
+    *"attached to the ChromeBridge hub … as controller c1"*, the hub logs
+    *"1 controller(s) now attached"*, **neither 8931 nor anything above it is
+    ever bound**, and both serve all 31 tools over the wire.
+
+    **WHAT IS NOT BUILT, each with its reason, and all three are in
+    `docs/OPEN.md` item 24.** The chat UI itself, because a chat on an
+    unreviewed hub is two half-features — and because §7 of the design states a
+    threat-model change that is the user's call and not an implementation
+    detail: **a panel chat lowers the bar for starting a run from "has terminal
+    access" to "can reach the browser window".** The per-origin gate still
+    bounds what a run can DO (it is checked in `assertOpAllowed`, below the hub,
+    so a panel-driven agent passes through it unchanged, and nothing here lets
+    any client grant itself a site); the set of people who can START one is
+    strictly larger. Hub handoff when the owning session exits — a controller is
+    TOLD (H21) and does not re-attach, because the design reuses
+    `attach_bridge()` rather than writing an election and that needs a measured
+    backoff I do not have; the degradation is to the behaviour a single session
+    already has when the extension drops. And addressing a steering note to ONE
+    session: the hub BROADCASTS, because routing to one means guessing which
+    agent the user meant (PRINCIPLES 7), and the panel is the only thing that
+    can know.
+
+    **What the hub does NOT make safe, stated rather than implied:**
+    `ORCHESTRATION.md` rule 2 stands. Per-tab ownership stops one client
+    destroying another's tab and does nothing about two clients racing on
+    page-global state — the debugger attachment, the user's ACTIVE tab (a
+    `tabId`-less op from either client lands there), or shared `chrome.storage`
+    keys. "Owner" means the client that CALLED `tabs_create`, not the client
+    working in the tab, so an adopted tab is never owned; a first-touch rule
+    would be a guess about intent. **And there is no contention number at all**,
+    because until now two clients could not coexist — the refusals are built on
+    the SHAPE of the failure (#39), not on a frequency.
+
+    Suites: 1741 checks across 23. New — `tools/test_hub.py` (H1–H21, 26
+    checks, real sockets on an ephemeral port with a faked extension, because
+    every property under test is in the hub's routing and bookkeeping and a stub
+    extension would simply agree with whatever the file assumed).

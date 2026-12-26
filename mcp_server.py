@@ -111,7 +111,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent
 from pydantic import Field
 
-from core.bridge.server import DEFAULT_PORT, PORT_RANGE_SPAN, ExtensionBridge
+from core.bridge.attach import attach_bridge
+from core.bridge.server import DEFAULT_PORT, PORT_RANGE_SPAN
 from core.flows.model import load as _flow_load, save as _flow_save
 from core.flows.survey import (LIMIT as _survey_limit,
                                render as _survey_render, survey as _survey)
@@ -250,34 +251,50 @@ def _resolve_token() -> str:
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP):
-    bridge = ExtensionBridge(host=HOST, port=PORT, token=_resolve_token())
-    # Registered BEFORE start(): a note sent in the window between the socket
-    # opening and a handler existing is dropped with a "unmatched message" warn,
-    # which is the user's words going missing with only a log line to show it.
-    bridge.set_event_handler(_on_extension_event)
     try:
-        await bridge.start()
+        # BIND, OR JOIN WHOEVER DID. The second session no longer walks to a
+        # port of its own: one Chrome holds one extension holding one socket,
+        # and the sweep stops at the first server that answers, so binding 8766
+        # produced a healthy bridge nobody talked to (#17). The event handler
+        # goes in BEFORE the socket is live -- a note arriving in the gap
+        # between the socket opening and a handler existing is dropped with an
+        # "unmatched message" warn, which is the user's words going missing
+        # with only a log line to show it.
+        bridge = await attach_bridge(host=HOST, port=PORT, token=_resolve_token(),
+                                     on_event=_on_extension_event)
     except OSError as e:
-        # start() already walked the whole range, so this really is "no port left".
+        # attach_bridge already walked the whole range AND tried to join each
+        # one, so this really is "no port left and no hub to share".
         _log(
             f"FATAL: {e} Also check for an old run_extension.py REPL or a stray "
             "mcp_server process holding the ports."
         )
         raise
     STATE["bridge"] = bridge
-    _log(f"bridge listening on ws://{HOST}:{bridge.port} (searched {PORT_RANGE_SPAN} ports "
-         f"from {PORT}); waiting for the Chrome extension to connect")
+    if bridge.is_hub:
+        _log(f"bridge listening on ws://{HOST}:{bridge.port} (span of {PORT_RANGE_SPAN} "
+             f"from {PORT}, binding or joining whichever came first); waiting for the "
+             f"Chrome extension to connect")
+    else:
+        _log(f"attached to the ChromeBridge hub on ws://{HOST}:{bridge.port} as a "
+             f"controller — another session owns the port and we share its browser. "
+             f"Tabs you create are yours; tabs another session created are refused "
+             f"by name rather than driven silently.")
     try:
         yield {"bridge": bridge}
     finally:
         try:
-            if bridge.connected:
+            # ONLY THE HUB DETACHES. A controller doing this on exit would pull
+            # the debugger out from under the session that owns the browser,
+            # which is still working -- a silent cross-session failure of
+            # exactly the kind the ownership rules exist to prevent.
+            if bridge.is_hub and bridge.connected:
                 await bridge.call("detach_debugger")
         except Exception:
             pass
         await bridge.stop()
         STATE["bridge"] = None
-        _log("bridge stopped")
+        _log("bridge stopped" if bridge.is_hub else "detached from the bridge hub")
 
 
 # THE ONE CHANNEL THAT SPEAKS TO THE AGENT BEFORE IT CALLS ANYTHING.
@@ -345,8 +362,13 @@ mcp = FastMCP("chromebridge", lifespan=_lifespan, instructions=_INSTRUCTIONS)
 # ----------------------------------------------------------------------------
 
 
-async def _bridge() -> ExtensionBridge:
-    b: Optional[ExtensionBridge] = STATE.get("bridge")
+async def _bridge():
+    """The bridge, whichever half we are: an ExtensionBridge (we own the port)
+    or a HubClient (another session does and we share its browser). Every tool
+    below is deliberately ignorant of which — they present the same surface,
+    and `connected` means the same thing on both: the browser is reachable,
+    not merely that a socket is open."""
+    b = STATE.get("bridge")
     if b is None:
         raise RuntimeError("bridge not started (server still initializing)")
     if not b.connected:
@@ -1894,6 +1916,20 @@ async def sw_info(
                                else str(_caps))
         except Exception as e:
             out["client_caps_error"] = f"{type(e).__name__}: {e}"
+        # WHICH HALF OF THE BRIDGE THIS SESSION IS. Two Claude Code sessions on
+        # one browser used to be indistinguishable from one, right up until the
+        # second one's tools all failed; now the second ATTACHES to the first
+        # and this is the line that says so. `controllers` is only knowable by
+        # the hub -- a controller cannot see its peers -- so its absence here
+        # is a fact about who you are, not a missing field.
+        try:
+            out["bridge_role"] = "hub" if b.is_hub else "controller"
+            if b.is_hub:
+                out["controllers_attached"] = len(getattr(b, "_controllers", {}))
+            else:
+                out["hub_port"] = b.port
+        except Exception:
+            pass
         # Recent op TIMEOUTS, so an intermittent stall arrives with evidence.
         # Three were seen in one session and none reproduced; an intermittent
         # that leaves no record cannot be diagnosed on its next occurrence

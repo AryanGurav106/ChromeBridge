@@ -1916,6 +1916,67 @@ be fixed by guessing at it.**
 
 ---
 
+### 24. A two-way chat in the side panel — the HUB SHIPPED, the chat did not `OPEN`
+
+The user asked to drive the agent from the browser: type a question in the side
+panel and read the answer there. Until now this lived only in `CLAUDE.md` #69's
+prose — the retraction-at-the-bottom-of-a-long-entry shape (#67) — so it is
+tracked here.
+
+**Reachable, measured rather than argued** (`docs/research/PANEL-CHAT-DESIGN-2026-12.md`
+§1): `claude -p --input-format stream-json` holds a multi-turn session on one
+process (same `session_id`, context carried), and the parent can hand that child
+its MCP servers with an **inline** `--mcp-config` under `--strict-mcp-config` in
+a cwd holding no `.mcp.json`. The two routes that are NOT reachable stay closed:
+MCP sampling (`client_sampling` false, and a sampling call carries no tool
+access anyway) and the Steer box (one-way by design, and it stays).
+
+**What shipped is the prerequisite**, because the bridge held one client and a
+panel agent plus a terminal session would have evicted each other. The hub is in
+(`core/bridge/attach.py`, `hub_client.py`, the role branch in `server.py`), with
+per-tab ownership so one client cannot silently drive another's tab (#39), and
+23 of 26 checks in `tools/test_hub.py` fire when their own mechanism is ablated.
+
+**What is NOT built, each with its reason:**
+
+1. **The chat UI itself.** Deliberately not shipped in the same pass as the hub
+   — a chat on an unreviewed hub is two half-features. It also needs the user to
+   say yes to the sentence in §7 of the design, which is not a detail:
+   **a panel chat lowers the bar for starting a run from "has terminal access"
+   to "can reach the browser window".** The per-origin gate still bounds what
+   any run can do, so the blast radius is unchanged; the set of people who can
+   *start* one is strictly larger. That is a real threat-model change and it is
+   the user's call, not an implementation decision.
+2. **Hub handoff when the owning session exits** (§6.3). A controller is TOLD
+   its hub went away — H21 — and does not re-attach. The design is to re-run
+   `attach_bridge()`, so whoever binds first becomes the new hub and the rest
+   join, reusing one mechanism rather than writing an election. It needs a
+   measured backoff I do not have, and a half-built promotion that races is
+   worse than a clear error. The degradation today is to the behaviour a single
+   session already has when the extension drops.
+3. **Addressing a steering note to ONE session.** The hub broadcasts, because
+   routing to one means guessing which agent the user meant (PRINCIPLES 7) and a
+   note reaching nobody is worse than one reaching both. The panel is the only
+   thing that can know who is being spoken to, so addressing belongs there —
+   i.e. with item 1.
+
+**What the hub does NOT make safe, and no amount of socket work will:**
+`ORCHESTRATION.md` rule 2 still stands. Per-tab ownership stops one client
+destroying another's tab; it does nothing about two clients racing on
+page-global state — the debugger attachment, the user's ACTIVE tab (a
+`tabId`-less op from either client lands there), or `chrome.storage` keys the
+panel and the gate share. And "owner" means *the client that called
+`tabs_create`*, not the client currently working in the tab, so a client that
+adopts an unowned tab never owns it. Fixing that needs a first-touch rule, which
+is a guess about intent.
+
+**There is no contention number.** Nothing here measures how often two clients
+would actually collide, because until now two clients could not coexist. The
+refusals are built on the SHAPE of the failure (#39), not on a frequency — so if
+this is ever tuned, the first thing to get is the frequency.
+
+---
+
 ## Tier 3 — measurement debts
 
 ### 10. Which Mind2Web positive we score against `MEASURE FIRST`
