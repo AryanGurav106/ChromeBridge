@@ -146,7 +146,13 @@ const chromeMock = {
     onChanged: { addListener: () => {} },
   },
   runtime: {
-    sendMessage: () => undefined,
+    // REJECTS, because the real one does. MV3's sendMessage returns a promise
+    // and rejects with "Receiving end does not exist" whenever the panel is not
+    // open -- its normal state. A mock returning `undefined` cannot reproduce
+    // that, so it shared the bug's own assumption and the suite was green over
+    // two uncaught rejections for the life of the project (#19).
+    sendMessage: () => Promise.reject(
+      new Error("Could not establish connection. Receiving end does not exist.")),
     onInstalled: { addListener: () => {} },
     onStartup: { addListener: () => {} },
     onMessage: { addListener: () => {} },
@@ -345,6 +351,18 @@ MockWebSocket.CLOSED = 3;
 // Load background.js into the vm context
 // ---------------------------------------------------------------------------
 const silentConsole = DEBUG ? console : { log() {}, warn() {}, error() {}, info() {}, debug() {} };
+// An unhandled rejection KILLS this process by default, and a dead harness
+// reports no check name at all -- indistinguishable from "untested", which is
+// the failure mode that let two uncaught sendMessage rejections live in
+// background.js since the baseline commit. Collect them instead and fail a
+// NAMED check at the end, so the next one of these is reported rather than
+// merely fatal. Registered before the module runs, because background.js calls
+// connect() at load time.
+const _unhandled = [];
+process.on("unhandledRejection", (e) => {
+  _unhandled.push(String((e && e.message) || e));
+});
+
 const sandbox = {
   chrome: chromeMock,
   WebSocket: MockWebSocket,
@@ -439,6 +457,27 @@ const FIELDS3 = () => ([
   await test("ping", async () => {
     resetState();
     const r = await callOp("ping", {});
+    // SM1 -- a best-effort broadcast must not leave an uncaught rejection.
+    // This is what the user saw in chrome://extensions after a reload: the
+    // panel document is destroyed and recreated, so there is a window with no
+    // receiver, and both broadcasts rejected into it. Checked by watching for
+    // the rejection itself rather than by reading the source, because the
+    // defect is that a try/catch does NOT catch one.
+    {
+      const seen = [];
+      const onUnhandled = (e) => seen.push(String((e && e.message) || e));
+      process.on("unhandledRejection", onUnhandled);
+      await sandbox.setStatus(false, "sm1");
+      await sandbox.broadcastAction("ping", { id: 1, url: "https://e.test", title: "t" });
+      // A rejection is delivered on a later turn of the loop than the call, so
+      // a synchronous assert here would pass against the broken code too.
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      process.off("unhandledRejection", onUnhandled);
+      check("SM1 a panel broadcast with nobody listening leaves no uncaught rejection",
+            seen.length === 0, seen.join(" | ") || "none");
+    }
+
     check("ping: pong reply over mocked ws", r && r.ok === true && r.result && typeof r.result.pong === "number", JSON.stringify(r));
   });
 
@@ -2377,6 +2416,12 @@ const FIELDS3 = () => ([
     check("ST1e CONTROL: a missing ids list is handled, not thrown",
       r.ok && r.result.acknowledged === 0, JSON.stringify(r.result || r.error));
   });
+
+  // Anything that rejected with nobody to catch it, anywhere in this run.
+  // BEFORE the summary, or it is not in the count and prints after the total.
+  await new Promise((r) => setImmediate(r));
+  check("SM2 no unhandled promise rejection anywhere in this suite",
+        _unhandled.length === 0, _unhandled.slice(0, 3).join(" | ") || "none");
 
   // -------------------------------------------------------------------------
   console.log(`\n${passCount} passed, ${failCount} failed, ${passCount + failCount} total checks`);

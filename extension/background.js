@@ -117,7 +117,15 @@ async function setStatus(connected, err) {
     server: connected ? _server : null,
   };
   try { await chrome.storage.local.set({ bridge_status: lastStatus }); } catch (e) {}
-  try { chrome.runtime.sendMessage({ kind: "status", status: lastStatus }); } catch (e) {}
+  // `chrome.runtime.sendMessage` returns a PROMISE in MV3, and with the panel
+  // closed -- which is its normal state, and guaranteed for a moment after an
+  // extension reload -- it REJECTS with "Could not establish connection.
+  // Receiving end does not exist." A synchronous try/catch cannot catch that,
+  // so this surfaced in chrome://extensions as an uncaught error on a path
+  // whose whole contract is to be best-effort. `recordDebuggerBlock` already
+  // had the promise-aware spelling; these two did not (PRINCIPLES 17).
+  try { const _p = chrome.runtime.sendMessage({ kind: "status", status: lastStatus });
+        if (_p && _p.catch) _p.catch(() => {}); } catch (e) {}
   await refreshBadge();
 }
 
@@ -344,7 +352,9 @@ async function broadcastAction(op, tab) {
       bridge_action_log: _actionLog,
     });
   } catch (e) {}
-  try { chrome.runtime.sendMessage({ kind: "action", action: _lastAction }); } catch (e) {}
+  // Same promise rejection as in setStatus above -- see the note there.
+  try { const _p = chrome.runtime.sendMessage({ kind: "action", action: _lastAction });
+        if (_p && _p.catch) _p.catch(() => {}); } catch (e) {}
 }
 
 // --------------------- per-origin permission gate ---------------------------
