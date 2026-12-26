@@ -227,6 +227,29 @@ async def main():
               xss is False and html_in == 0, f"xss={xss} imgs={html_in}")
         check("PN26 no page errors with a conversation on screen", not e4,
               "; ".join(e4[:2]))
+        # Stop: the one affordance "Working…" has to offer. Driven, not read
+        # off the markup, because the defect that matters is the button being
+        # on screen and wired to nothing.
+        _stop_there = await p4.locator("#chat_stop").count() > 0
+        check("PN32 the Stop button is on screen while a turn is in flight",
+              _stop_there and await p4.locator("#chat_stop").is_visible())
+        # Guarded: without it a missing button throws and PN33-35 report
+        # NOTHING, which reads as untested rather than as broken.
+        if _stop_there:
+            await p4.click("#chat_stop")
+            await p4.wait_for_timeout(150)
+        stops = await p4.evaluate(
+            "() => (window.__sent || []).filter(m => m.kind === 'stop_chat').length") if _stop_there else 0
+        check("PN33 ...and pressing it asks the WORKER to stop — the panel never "
+              "touches the socket itself", stops == 1, f"sent={stops}")
+        check("PN34 ...and it disables itself, so a second press cannot send a "
+              "second interrupt for a turn that is already ending",
+              _stop_there and await p4.locator("#chat_stop").is_disabled())
+        # The panel must NOT clear `working` on its own: the agent decides when
+        # its turn is over, and a panel that went quiet by itself would be
+        # claiming something nobody told it.
+        check("PN35 CONTROL: Stop does not clear the working line by itself",
+              await p4.locator("#chat_busy").is_visible())
         await p4.close()
 
         # CONTROLS. Without these, "always show the log" and "always show the

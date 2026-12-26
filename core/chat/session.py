@@ -176,6 +176,7 @@ class ChatSession:
         self._stderr_reader: Optional[asyncio.Task] = None
         self._busy = False
         self._turns = 0
+        self._interrupts = 0
         # Last few stderr lines, so a child that dies at startup can SAY why
         # instead of the panel showing a chat that never answers. #86's lesson
         # about a harness whose child's stderr went to /dev/null.
@@ -256,6 +257,46 @@ class ChatSession:
             self._busy = False
             await self._emit({"kind": "error",
                               "text": f"could not reach the chat agent: {e}"})
+            return False
+        return True
+
+    async def interrupt(self) -> bool:
+        """End the turn in flight and KEEP the conversation. False if idle.
+
+        NOT `stop()`. That closes stdin and kills the child, and because the
+        child runs `--no-session-persistence` there is nothing to resume from
+        -- so a Stop button wired to it would silently throw away the context
+        the user is in the middle of. The whole point of stopping is usually to
+        say "not that, do this instead", which needs the next turn to remember
+        the last five.
+
+        MEASURED rather than assumed, because the protocol is a compiled binary
+        and could not be read (scratchpad probes `interrupt.py` / `irq2.py`):
+          - the child answers `control_response {subtype: success}` for the
+            matching request_id, and the turn ends `error_during_execution`
+            -- i.e. abandoned, which is what an interrupt IS;
+          - the child is STILL ALIVE afterwards;
+          - a turn stating a token, a long turn interrupted, then a turn asking
+            for the token back returns it, on ONE session_id. Context survives.
+
+        `request_id` is per-call because the child echoes it back; a fixed one
+        would make two overlapping stops indistinguishable in the reply.
+        """
+        if not self.alive or not self._busy:
+            return False
+        self._interrupts += 1
+        frame = {"type": "control_request",
+                 "request_id": f"stop-{self._interrupts}",
+                 "request": {"subtype": "interrupt"}}
+        try:
+            self._proc.stdin.write((json.dumps(frame) + "\n").encode())
+            await self._proc.stdin.drain()
+        except Exception as e:
+            # Deliberately NOT clearing _busy: the turn may still be running,
+            # and claiming it stopped when the write failed is the false
+            # success this codebase refuses everywhere else.
+            await self._emit({"kind": "error",
+                              "text": f"could not reach the chat agent to stop it: {e}"})
             return False
         return True
 

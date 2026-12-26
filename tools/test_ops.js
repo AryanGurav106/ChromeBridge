@@ -474,7 +474,32 @@ const FIELDS3 = () => ([
       await new Promise((r) => setImmediate(r));
       await new Promise((r) => setImmediate(r));
       process.off("unhandledRejection", onUnhandled);
-      check("SM1 a panel broadcast with nobody listening leaves no uncaught rejection",
+      // The Stop button's wire. The panel asks the WORKER; the worker is the only
+    // thing that writes to the socket. Asserted from the FRAME on the wire.
+    {
+      wsMock.sent.length = 0;
+      // Guarded for the same reason the panel's is: with stopChat absent this
+      // throws and CS2 reports nothing at all.
+      const _has = typeof sandbox.stopChat === "function";
+      const ok = _has ? sandbox.stopChat() : false;
+      const frames = wsMock.sent.map((x) => { try { return JSON.parse(x); } catch (e) { return {}; } });
+      const stops = frames.filter((f) => f.event === "chat_stop");
+      check("CS1 stopChat puts a chat_stop EVENT on the socket",
+            ok === true && stops.length === 1, JSON.stringify(frames).slice(0, 110));
+
+      // CONTROL. With no socket there is nothing to send, and saying "stopped"
+      // would be the false success this codebase refuses: the turn is still
+      // running on the other side of a bridge that is down.
+      const open = wsMock.readyState;
+      wsMock.readyState = MockWebSocket.CLOSED;
+      wsMock.sent.length = 0;
+      const ok2 = _has ? sandbox.stopChat() : false;
+      check("CS2 CONTROL: with the bridge down it sends nothing and says false",
+            ok2 === false && wsMock.sent.length === 0, `ok2=${ok2} n=${wsMock.sent.length}`);
+      wsMock.readyState = open;
+    }
+
+    check("SM1 a panel broadcast with nobody listening leaves no uncaught rejection",
             seen.length === 0, seen.join(" | ") || "none");
     }
 

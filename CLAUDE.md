@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1788 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1797 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1788 checks, ~178s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1797 checks, ~178s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -12928,6 +12928,84 @@ granted in the side panel is refused with the same message the agent gets.
     Suites: 1690 checks. New — C51 (shown firing on a planted change) and C51b
     (the control that a table of names with no artefact column would otherwise
     satisfy).
+
+139. **THREE UX DEFECTS I FOUND BY LOOKING AT THE PANEL, WHICH NOBODY HAD
+    DONE.** #136 restyled the panel and #138 added the chat; both were reviewed
+    as CODE and run as behaviour, and no human or agent had opened a screenshot.
+    Rendering it under Playwright with `chrome.*` stubbed — the method this file
+    has documented since the side-panel section — produced three findings in one
+    look, and one of my own suspicions was wrong (I thought the transcript grew
+    unbounded; it is `max-height: 340px; overflow-y: auto`, checked before
+    reporting).
+
+    **THE STOP BUTTON IS AN INTERRUPT, NOT A KILL, AND THAT WAS MEASURED.**
+    `OPEN.md` 25.3 recorded it as not built, with "the only stop is exiting the
+    session". The obvious wiring is the existing `stop()`, which closes stdin
+    and kills the child — and because the child runs `--no-session-persistence`
+    there is nothing to resume, so a Stop wired that way SILENTLY THROWS AWAY
+    THE CONVERSATION. Stopping usually means "not that, do this instead", which
+    needs the next turn to remember the last five.
+    The protocol is a compiled Mach-O binary, so it could not be read. Measured
+    instead, in two probes: the child answers `control_response {subtype:
+    success}` for the matching `request_id`, the turn ends
+    `error_during_execution`, **the child is still alive**, and a run that
+    states a token, has a long turn interrupted, then asks for the token back
+    returns `MERIDIAN-8820` on ONE `session_id`. **Context survives an
+    interrupt.** That is the whole case for interrupting rather than killing and
+    it is a measurement, not a preference.
+    Three deliberate refusals in the wiring: `interrupt()` does NOT clear
+    `_busy` when the write fails, because the turn may still be running and
+    claiming otherwise is the false success this codebase refuses everywhere;
+    the PANEL does not clear its own working line, because the agent decides
+    when its turn is over and the server answers on every branch (interrupted /
+    already idle / no child) so something that KNOWS always clears it; and the
+    button disables itself on press, because a second interrupt for a turn
+    already ending is noise.
+
+    **THE CHAT WAS THE FIFTH CARD DOWN.** Order was Connection, Acting on,
+    Trusted-input-blocked, Allowed sites, Ask Claude — so the headline feature
+    of #138 sat below three diagnostics. Now second. **`Allowed sites` was NOT
+    demoted far, and that was checked rather than assumed**: it holds the
+    pre-grant Allow button, and `panel.js` has no `scrollIntoView` and no
+    auto-open for a pending permission, so its position is the only thing
+    drawing the eye. It moves one place; the demotion is absorbed by `Acting
+    on`, a passive monitor that reads "Idle" most of the time.
+
+    **ASK AND STEER ARE ADJACENT AND BOTH TAKE TYPED TEXT**, and the difference
+    lived only in each card's FOOTER — invisible while Steer is collapsed, which
+    is its default. The header now carries it: `start something new` /
+    `change what it's doing`. The footers still say how it works. One new CSS
+    token built from existing variables, not a new palette.
+
+    **I BROKE THE PANEL AND THE SCREENSHOT IS WHAT CAUGHT IT.** My first
+    reorder walked back over preceding comment lines with a predicate that
+    stopped mid-way through a multi-line `<!-- -->`, so the opening marker
+    stayed behind and **comment prose rendered as visible page text** — three
+    stray fragments. Restored from a backup taken before the move, rewritten
+    with a tokeniser that tracks comment state properly, and verified by
+    comparing the multiset of non-blank lines against the backup: the ONLY
+    losses are the two labels I deliberately replaced. That check then caught a
+    second thing — a `<!-- activity -->` banner the original had orphaned ABOVE
+    the Steer card while the Activity card had none. Put where it belongs.
+
+    **FOUR OF MY OWN CHECKS CRASHED RATHER THAN FAILED, in three different
+    suites, after I had fixed exactly that in a fourth an hour earlier (#138's
+    SM2).** A missing `#chat_stop` threw and PN33-35 reported NOTHING; an absent
+    `sandbox.stopChat` threw and CS2 reported nothing; and CH30-32 read a log
+    file that a Stop-wired-to-kill never creates. A crash names no check, which
+    reads as untested rather than as broken. All guarded.
+    **And CH31 was written as a fix assertion and is a CONTROL** — it passes
+    against a no-op `interrupt()`, because a child nothing touched is trivially
+    alive. Relabelled, and then shown to discriminate against the arm that
+    matters: wired to `stop()`, CH30, CH31 and CH32 all fail.
+
+    Suites: 1797 checks across 24. New — CH30 (the interrupt frame, from what
+    the CHILD received rather than our return value) with CH31/CH32 as its
+    controls, PN32-PN34 (the button exists, reaches the WORKER, and disables
+    itself) with PN35 the control that the panel never clears its own working
+    line, and CS1/CS2 (the `chat_stop` frame on the wire, with the bridge-down
+    control). Ablation arms: `interrupt()` no-op fails CH30; Stop-as-kill fails
+    CH30/CH31/CH32; the extension at HEAD fails PN32-34 and CS1.
 
 ## Debugging starting points
 

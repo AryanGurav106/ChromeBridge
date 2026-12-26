@@ -2016,10 +2016,17 @@ the edges, each with its evidence rather than a worry.
    as amnesia. Persisting it means writing the user's conversation into
    `~/.claude` without asking, and a stored session nothing resumes is a
    half-contract (PRINCIPLES 14). Both halves or neither.
-3. **No Stop button.** A turn runs until the model finishes. There is
-   deliberately no turn timeout, because any number there would be chosen
-   rather than measured; the honest control is a user action, and the user
-   action is not built. Today the only stop is exiting the session.
+3. ~~**No Stop button.**~~ **BUILT 2026-12-27 (CLAUDE.md #139).** It sends a
+   `control_request {subtype: interrupt}`, NOT `stop()`. Measured first,
+   because the protocol is a compiled binary and could not be read: the child
+   answers `control_response {subtype: success}`, the turn ends
+   `error_during_execution`, the child stays ALIVE, and a token stated before
+   an interrupted turn comes back after it on one `session_id`. So the
+   conversation survives, which is the whole point — killing the child would
+   throw it away, since `--no-session-persistence` means there is nothing to
+   resume. There is STILL deliberately no turn timeout: any number there would
+   be chosen rather than measured, and the honest control is a user action,
+   which now exists.
 4. **The tool line names the tool, not the outcome.** `→ navigate <url>` says
    what was attempted. A refusal shows only when the agent mentions it, so a
    gate refusal mid-turn is visible in prose and not in the feed. The Activity

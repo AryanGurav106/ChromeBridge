@@ -76,9 +76,18 @@ FAKE = textwrap.dedent('''
     sys.stdout.write(json.dumps({"type":"system","subtype":"init",
                                  "session_id":"fake-1"}) + "\\n")
     sys.stdout.flush()
+    log = os.environ.get("FAKE_LOG")
     for line in sys.stdin:
         if not line.strip():
             continue
+        # Record EVERY frame the parent wrote, so a check can assert what was
+        # actually sent over stdin rather than what our own code believes it
+        # sent. Off unless FAKE_LOG is set, so no existing mode changes.
+        if log:
+            with open(log, "a") as fh:
+                fh.write(line)
+        if mode == "hang":
+            continue          # a turn that never finishes, so _busy stays set
         if mode == "die":
             sys.exit(3)
         if mode == "resultonly":
@@ -407,6 +416,46 @@ async def main():
     await s2.start()
     first = await s2.send("one")
     second = await s2.send("two")
+    # ---- Stop: interrupt the turn, KEEP the conversation --------------------
+    # Asserted from the frame the CHILD received, not from our return value.
+    log = ROOT / "temp" / "chat_irq_log.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.unlink(missing_ok=True)
+    gotI = []
+
+    async def emitI(ev):
+        gotI.append(ev)
+
+    sI = chat.ChatSession([sys.executable, str(script)], str(ROOT),
+                          dict(os.environ, FAKE_MODE="hang", FAKE_LOG=str(log)), emitI)
+    await sI.start()
+    idle_refused = await sI.interrupt()          # nothing in flight yet
+    await sI.send("a question that never finishes")
+    await asyncio.sleep(0.25)
+    sent = await sI.interrupt()
+    await asyncio.sleep(0.25)
+    # Defensively: a wrong implementation (Stop wired to kill) writes no log at
+    # all, and a check that CRASHES names nothing -- indistinguishable from
+    # untested, which is the failure mode this suite exists to avoid.
+    raw = log.read_text() if log.exists() else ""
+    frames = [json.loads(x) for x in raw.splitlines() if x.strip()]
+    irq = [f for f in frames if f.get("type") == "control_request"]
+    alive_after = sI.alive
+    await sI.stop()
+
+    check("CH30 Stop writes a control_request interrupt to the child",
+          sent is True and len(irq) == 1
+          and irq[0].get("request", {}).get("subtype") == "interrupt",
+          json.dumps(irq)[:120])
+    check("CH31 CONTROL: the child is left ALIVE, because killing it would throw "
+          "away the conversation (--no-session-persistence means no resume)",
+          alive_after is True)
+    check("CH32 CONTROL: Stop while IDLE sends nothing and says so — a Stop "
+          "that silently no-ops is indistinguishable from a broken one",
+          idle_refused is False and len(frames) >= 1
+          and not any(f.get("type") == "control_request" for f in frames[:1]),
+          f"idle={idle_refused}")
+
     check("CH26 turns are SERIAL: a second question while one is in flight is "
           "refused rather than queued — two prompts on one stdin make one "
           "conversation with two half-answers",

@@ -4839,6 +4839,12 @@ async def _on_extension_event(msg: dict) -> None:
         _CHAT_TASKS.add(t := asyncio.create_task(_on_chat_message(msg)))
         t.add_done_callback(_CHAT_TASKS.discard)
         return
+    if msg.get("event") == "chat_stop":
+        # Same create_task reason as above -- this handler runs inside the
+        # bridge read loop and `_on_chat_stop` emits, which needs that loop.
+        _CHAT_TASKS.add(t := asyncio.create_task(_on_chat_stop()))
+        t.add_done_callback(_CHAT_TASKS.discard)
+        return
     if msg.get("event") != "user_note":
         return
     text = str(msg.get("text") or "").strip()
@@ -5150,6 +5156,33 @@ async def _chat_stop() -> None:
         await sess.stop()
     _chat.drop_workdir(_CHAT.pop("workdir", None))
     _CHAT["workdir"] = None
+
+
+async def _on_chat_stop() -> None:
+    """The user pressed Stop. End the turn, keep the conversation.
+
+    The SAME two guards as `_on_chat_message`, not a relaxed set: only the hub
+    owns a chat child, and a chat child never owns one. A controller reaching
+    this would be stopping a turn it does not own.
+
+    Says what happened in every branch. A Stop that silently does nothing when
+    the agent is already idle is indistinguishable from a Stop that is broken,
+    and the panel has just hidden its own button on the strength of it.
+    """
+    bridge = STATE.get("bridge")
+    if PANEL_CHAT or bridge is None or not getattr(bridge, "is_hub", False):
+        return
+    sess = _CHAT["session"]
+    if sess is None or not sess.alive:
+        await _chat_emit({"kind": "done"})
+        return
+    if await sess.interrupt():
+        await _chat_emit({"kind": "error", "text": "Stopped. Ask again to carry on — "
+                                                   "the conversation is kept."})
+    else:
+        # Idle: nothing to stop. Clear the panel's working line anyway, because
+        # it is showing one and the agent is not working.
+        await _chat_emit({"kind": "done"})
 
 
 async def _on_chat_message(msg: dict) -> None:

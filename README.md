@@ -15,7 +15,7 @@ extensions already there.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20–%203.13-blue.svg)](pyproject.toml)
 [![Tools](https://img.shields.io/badge/MCP-31%20tools-FF6B35.svg)](#what-claude-gets)
-[![Checks](https://img.shields.io/badge/tests-1%2C788%20checks-success.svg)](#running-the-tests)
+[![Checks](https://img.shields.io/badge/tests-1%2C797%20checks-success.svg)](#running-the-tests)
 
 </div>
 
@@ -353,7 +353,7 @@ not by convention.
 .venv/bin/python tools/run_tests.py                    # POSIX (run on macOS; CI runs it on Linux)
 ```
 
-**24 suites, 1,788 checks, about 178 seconds.** Twelve are browser-free; the other
+**24 suites, 1,797 checks, about 178 seconds.** Twelve are browser-free; the other
 twelve drive headless Chromium and need two packages that are deliberately not
 runtime dependencies:
 

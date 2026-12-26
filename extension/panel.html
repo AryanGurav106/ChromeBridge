@@ -860,6 +860,13 @@ details[open] > summary .caret { transform: rotate(90deg); }
 summary:hover .caret { color: var(--text-2); }
 
 /* What a closed card still says. */
+/* The one-line answer to "which of these two boxes do I want?". Ask and Steer
+   are adjacent and both take typed text, and until now the difference lived in
+   each card's FOOTER -- invisible while Steer is collapsed, which is its
+   default. The header says what the card is FOR; the footer still says how it
+   works. Muted, because it is a label and not content. */
+.card-hint { font-size: 10.5px; color: var(--text-3); font-weight: 400;
+             white-space: nowrap; margin-left: 7px; }
 .sum-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: none; max-width: 55%; }
 .sum-meta .when { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 details:has(#tab_live[hidden]) #tab_meta { display: none; }
@@ -945,6 +952,9 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
 /* Same tokens as everything else -- no new colours, no new radii. A chat turn
    is a steer note that got an answer, so it reuses the composer wholesale and
    adds only what a two-way conversation needs: a side, and a "thinking" line. */
+/* Pushed to the right of "Working…" so the line reads as one statement with
+   one affordance. Quiet, not primary: stopping is ordinary, not the main act. */
+.chat-stop { margin-left: auto; }
 .chat-log { list-style: none; margin: 0 0 10px; padding: 0; display: flex;
             flex-direction: column; gap: 7px; max-height: 340px; overflow-y: auto; }
 .chat-log li { font-size: 12.5px; line-height: 1.5; word-break: break-word;
@@ -1127,48 +1137,6 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
     </div>
   </details>
 
-  <!-- active tab ----------------------------------------------------------
-       The last op and its age live in the SUMMARY, so a collapsed card still
-       answers "what is Claude doing right now".
-  ------------------------------------------------------------------------ -->
-  <details class="card fold" data-fold="tab" open>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>
-      </svg>
-      <div class="label" id="tab-h">Acting on</div>
-      <span class="sum-meta" id="tab_meta">
-        <!-- Lit for the same ~20s window the on-page overlay keeps its session
-             frame alive, so the panel and the page agree about when a session is
-             live. Animating HERE is fine and animating on the page is not: the
-             panel is a document the user is looking at, while the agent's tab is
-             hidden by design and delivers zero frames (#12, and the measurement
-             in docs/research/UI-AGENT-FEEDBACK-2026-12.md). -->
-        <span class="livedot" id="live_dot" hidden aria-hidden="true"></span>
-        <span class="op" id="last_op">—</span>
-        <span class="when" id="last_ts">—</span>
-      </span>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <div id="tab_empty" class="empty">
-        <span class="tile" aria-hidden="true">
-          <svg class="i" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/></svg>
-        </span>
-        <div><strong>Idle</strong>Ask Claude Code to browse something.</div>
-      </div>
-      <div id="tab_live" hidden>
-        <div class="tab-row">
-          <div class="favicon" id="favicon"><span id="favicon_letter">?</span></div>
-          <div class="tab-meta">
-            <div class="tab-title" id="tab_title">—</div>
-            <div class="tab-url" id="tab_url">—</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </details>
-
   <!-- trusted-input conflict ------------------------------------------------
        Chrome refuses chrome.debugger.attach for a whole tab when ANY frame in
        it belongs to a different extension (password managers inject exactly
@@ -1188,6 +1156,67 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
     </summary>
     <div class="body">
       <div class="alert is-hint" id="dbg_text" style="margin-top:0"></div>
+    </div>
+  </details>
+
+  <!-- chat ------------------------------------------------------------------
+       ASK, as against Steer's TELL. Sits above Steer because it is the thing a
+       person opens the panel to do; Steer stays below it, unchanged, because
+       the two are different channels and collapsing them would make a note
+       typed at an idle agent silently start a run.
+       Open by default, and the only card besides Activity that is. -->
+  <details class="card fold" data-fold="chat" open>
+    <summary class="head">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 10h8M8 14h5"/>
+        <path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/>
+      </svg>
+      <div class="label" id="chat-h">Ask Claude<span class="card-hint">start something new</span></div>
+      <button class="btn-mini" id="clear_chat" hidden>Clear</button>
+      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
+    </summary>
+    <div class="body">
+      <p class="chat-empty" id="chat_empty">
+        Ask a question and Claude answers here, driving this browser in a tab of
+        its own. It needs a Claude Code session running on this machine.
+      </p>
+      <ul class="chat-log" id="chat_log" hidden></ul>
+      <div class="chat-busy" id="chat_busy" hidden>
+        <span class="dot" aria-hidden="true"></span><span>Working…</span>
+        <!-- Beside the working line rather than in the footer, because it is
+             the SAME fact: this is what "working" offers you. In the footer it
+             would sit next to Ask and read as a second way to send. -->
+        <button class="btn-mini chat-stop" id="chat_stop">Stop</button>
+      </div>
+      <textarea id="chat_text" rows="2" spellcheck="false"
+                placeholder="e.g. what's the top story on Hacker News right now?"></textarea>
+      <div class="steer-foot">
+        <button class="btn-primary" id="chat_send">Ask</button>
+        <span class="steer-when" id="chat_when">Runs on the Claude Code session that owns this bridge.</span>
+      </div>
+    </div>
+  </details>
+
+  <!-- steer ----------------------------------------------------------------
+       Sits directly above Activity on purpose: you read what the agent just did,
+       then say something about it. -->
+  <details class="card fold" data-fold="steer">
+    <summary class="head">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+      <div class="label" id="steer-h">Steer<span class="card-hint">change what it's doing</span></div>
+      <button class="btn-mini" id="clear_steer" hidden>Clear</button>
+      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
+    </summary>
+    <div class="body">
+      <textarea id="steer_text" rows="3" spellcheck="false"
+                placeholder="e.g. the filter is in the left sidebar, not the toolbar"></textarea>
+      <div class="steer-foot">
+        <button class="btn-primary" id="steer_send">Send</button>
+        <span class="steer-when" id="steer_when">Reaches Claude on its next browser action.</span>
+      </div>
+      <ul class="steer-list" id="steer_list" hidden></ul>
     </div>
   </details>
 
@@ -1233,64 +1262,49 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
     </div>
   </details>
 
-  <!-- chat ------------------------------------------------------------------
-       ASK, as against Steer's TELL. Sits above Steer because it is the thing a
-       person opens the panel to do; Steer stays below it, unchanged, because
-       the two are different channels and collapsing them would make a note
-       typed at an idle agent silently start a run.
-       Open by default, and the only card besides Activity that is. -->
-  <details class="card fold" data-fold="chat" open>
+  <!-- active tab ----------------------------------------------------------
+       The last op and its age live in the SUMMARY, so a collapsed card still
+       answers "what is Claude doing right now".
+  ------------------------------------------------------------------------ -->
+  <details class="card fold" data-fold="tab" open>
     <summary class="head">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 10h8M8 14h5"/>
-        <path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/>
+        <path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>
       </svg>
-      <div class="label" id="chat-h">Ask Claude</div>
-      <button class="btn-mini" id="clear_chat" hidden>Clear</button>
+      <div class="label" id="tab-h">Acting on</div>
+      <span class="sum-meta" id="tab_meta">
+        <!-- Lit for the same ~20s window the on-page overlay keeps its session
+             frame alive, so the panel and the page agree about when a session is
+             live. Animating HERE is fine and animating on the page is not: the
+             panel is a document the user is looking at, while the agent's tab is
+             hidden by design and delivers zero frames (#12, and the measurement
+             in docs/research/UI-AGENT-FEEDBACK-2026-12.md). -->
+        <span class="livedot" id="live_dot" hidden aria-hidden="true"></span>
+        <span class="op" id="last_op">—</span>
+        <span class="when" id="last_ts">—</span>
+      </span>
       <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
     </summary>
     <div class="body">
-      <p class="chat-empty" id="chat_empty">
-        Ask a question and Claude answers here, driving this browser in a tab of
-        its own. It needs a Claude Code session running on this machine.
-      </p>
-      <ul class="chat-log" id="chat_log" hidden></ul>
-      <div class="chat-busy" id="chat_busy" hidden>
-        <span class="dot" aria-hidden="true"></span><span>Working…</span>
+      <div id="tab_empty" class="empty">
+        <span class="tile" aria-hidden="true">
+          <svg class="i" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/></svg>
+        </span>
+        <div><strong>Idle</strong>Ask Claude Code to browse something.</div>
       </div>
-      <textarea id="chat_text" rows="2" spellcheck="false"
-                placeholder="e.g. what's the top story on Hacker News right now?"></textarea>
-      <div class="steer-foot">
-        <button class="btn-primary" id="chat_send">Ask</button>
-        <span class="steer-when" id="chat_when">Runs on the Claude Code session that owns this bridge.</span>
+      <div id="tab_live" hidden>
+        <div class="tab-row">
+          <div class="favicon" id="favicon"><span id="favicon_letter">?</span></div>
+          <div class="tab-meta">
+            <div class="tab-title" id="tab_title">—</div>
+            <div class="tab-url" id="tab_url">—</div>
+          </div>
+        </div>
       </div>
     </div>
   </details>
 
   <!-- activity ------------------------------------------------------------ -->
-  <!-- steer ----------------------------------------------------------------
-       Sits directly above Activity on purpose: you read what the agent just did,
-       then say something about it. -->
-  <details class="card fold" data-fold="steer">
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-      </svg>
-      <div class="label" id="steer-h">Steer</div>
-      <button class="btn-mini" id="clear_steer" hidden>Clear</button>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <textarea id="steer_text" rows="3" spellcheck="false"
-                placeholder="e.g. the filter is in the left sidebar, not the toolbar"></textarea>
-      <div class="steer-foot">
-        <button class="btn-primary" id="steer_send">Send</button>
-        <span class="steer-when" id="steer_when">Reaches Claude on its next browser action.</span>
-      </div>
-      <ul class="steer-list" id="steer_list" hidden></ul>
-    </div>
-  </details>
-
   <details class="card fold" data-fold="feed" open>
     <summary class="head">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true">

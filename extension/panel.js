@@ -695,6 +695,11 @@ function renderChat() {
   log.hidden = !has;
   $("chat_empty").hidden = has;
   $("chat_busy").hidden = !chatBusy;
+  // Reset per render: the button disables itself on press, and the next turn
+  // must get a live one. Keyed on `chatBusy` because that is the only state in
+  // which it is on screen at all.
+  const _sb = $("chat_stop");
+  if (_sb) { _sb.disabled = false; _sb.textContent = "Stop"; }
   for (const m of chatMsgs) {
     const li = document.createElement("li");
     const role = m.role === "user" ? "user"
@@ -860,6 +865,20 @@ $("chat_text").addEventListener("keydown", (e) => {
   if (e.shiftKey && !(e.metaKey || e.ctrlKey)) return;
   e.preventDefault();
   sendChat();
+});
+
+// Stop the turn in flight. DELIBERATELY does not clear `chatBusy` here: the
+// agent decides when its turn is over and says so, and a panel that went quiet
+// on its own would be claiming something it has not been told. The server
+// answers on every branch -- interrupted, already idle, no child -- so the
+// working line is always cleared by something that knows. What this DOES do is
+// disable the button, because a second press while the first is in flight
+// sends a second interrupt for a turn that is already ending.
+$("chat_stop").addEventListener("click", async () => {
+  const b = $("chat_stop");
+  b.disabled = true;
+  b.textContent = "Stopping…";
+  try { await chrome.runtime.sendMessage({ kind: "stop_chat" }); } catch (e) {}
 });
 
 $("clear_chat").addEventListener("click", async () => {

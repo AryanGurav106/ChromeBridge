@@ -332,6 +332,21 @@ async function queueChat(text) {
   return { entry, sent: false };
 }
 
+// The user pressed Stop. This is an EVENT, like chat_msg, because the panel is
+// again talking to a process that is not asking. It does NOT touch `_chatBusy`:
+// the agent decides when its turn is over and says so with a `done`, and
+// clearing the flag here would show an idle panel over a turn still running --
+// the false success this codebase refuses everywhere else. The server answers
+// in every branch (interrupted, already idle, no child), so the flag always
+// gets cleared by something that knows.
+function stopChat() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(JSON.stringify({ event: "chat_stop", ts: Date.now() }));
+    return true;
+  } catch (e) { return false; }
+}
+
 async function broadcastAction(op, tab) {
   await _loadActionLog();
   _lastAction = {
@@ -18566,6 +18581,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         connected: !!(ws && ws.readyState === WebSocket.OPEN),
       }))
       .catch(() => sendResponse({ ok: false, sent: false }));
+  } else if (msg && msg.kind === "stop_chat") {
+    sendResponse({ ok: stopChat() });
   } else if (msg && msg.kind === "clear_chat") {
     _chat = [];
     _chatLoaded = true;      // don't let a later load resurrect what we cleared
