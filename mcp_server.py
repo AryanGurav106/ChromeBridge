@@ -113,6 +113,7 @@ from pydantic import Field
 
 from core.bridge.attach import attach_bridge
 from core.bridge.server import DEFAULT_PORT, PORT_RANGE_SPAN
+from core.chat import session as _chat
 from core.flows.model import load as _flow_load, save as _flow_save
 from core.flows.survey import (LIMIT as _survey_limit,
                                render as _survey_render, survey as _survey)
@@ -283,6 +284,30 @@ async def _lifespan(_server: FastMCP):
     try:
         yield {"bridge": bridge}
     finally:
+        # THE CHAT CHILD DIES WITH ITS HUB, and is TOLD to the user first.
+        # §6.3 of the design weighed three answers and the re-attach is
+        # deliberately not built, so a hub exiting is a hard stop rather than
+        # a handoff -- which means the one thing that must not happen is an
+        # orphan `claude -p` still holding the user's subscription and a dead
+        # socket. Stopping it here covers a clean exit; a SIGKILLed hub is
+        # covered too, because the child's stdin pipe closes with its parent
+        # and 5/5 measured trials show that alone is enough to end it.
+        if _CHAT["session"] is not None:
+            try:
+                if bridge.connected:
+                    await _chat_emit({
+                        "kind": "error",
+                        "text": ("this chat has ended: the Claude Code session that "
+                                 "owned the browser exited. Start a new one and send "
+                                 "another message to begin a fresh chat."),
+                    })
+                    await _chat_emit({"kind": "done"})
+            except Exception:
+                pass
+            try:
+                await _chat_stop()
+            except Exception:
+                pass
         try:
             # ONLY THE HUB DETACHES. A controller doing this on exit would pull
             # the debugger out from under the session that owns the browser,
@@ -3992,7 +4017,11 @@ async def browser_batch(
     # create, navigate, read -- is rejected for a missing argument the batch is
     # about to supply. Found by B11e rather than by reading: the first threading
     # fix reached every optional-tabId tool and missed the only required one.
-    _will_have_tab = False
+    # A PANEL CHAT ALREADY HAS A TAB OF ITS OWN, so the pre-flight must not
+    # refuse `navigate` for a tabId the seed below is about to supply. Same
+    # shape as the `tabs_create_mcp` case this flag was written for -- the only
+    # difference is that the tab exists before the batch rather than during it.
+    _will_have_tab = bool(PANEL_CHAT)
     for i, item in enumerate(actions):
         name = (item or {}).get("name")
         fn = _BATCHABLE.get(name)
@@ -4281,7 +4310,14 @@ async def browser_batch(
             return None
 
     _seen_tabs: dict = {}
-    _made_tab = None       # a tab THIS batch created; later tabId-less steps inherit it
+    # SEEDED, in a panel chat, with the chat's own home tab. `_made_tab` is
+    # "the tab tabId-less steps inherit", and for a panel chat that is true
+    # from the first step rather than from the first `tabs_create_mcp` -- so
+    # this hooks #46's threading instead of running a second rule beside it
+    # (PRINCIPLES 17). Outside a panel chat `_home_tab()` returns None and this
+    # is byte-identical to `_made_tab = None`.
+    _made_tab = await _home_tab()
+    _stale_why = None      # the page moved under the plan; set once, never cleared
     _stale_why = None      # the page moved under the plan; set once, never cleared
     _stale_nav = False     # ...and whether that was a NAVIGATION, which is the only
                            # thing that moves history. A DOM change is not one.
@@ -4773,10 +4809,36 @@ _STEER: "deque[dict]" = deque(maxlen=20)
 # the same thing by two people.
 _STEER_SEEN: "deque[str]" = deque(maxlen=400)
 _ACK_TASKS: set = set()
+# Strong references to in-flight chat handlers. A bare create_task() may be
+# garbage-collected mid-flight, which here would drop a question the user typed.
+_CHAT_TASKS: set = set()
 
 
 async def _on_extension_event(msg: dict) -> None:
-    """Unsolicited message from the extension. Today that is only a steering note."""
+    """Unsolicited message from the extension: a steering note, or a chat turn.
+
+    Two channels, deliberately kept apart. A steering note RIDES a turn that is
+    already happening and cannot start one; a chat message STARTS one, in a
+    child the hub owns. Collapsing them would mean a note typed at an idle
+    agent silently became a new run, which is the opposite of what #69's
+    "the message waits" promises.
+    """
+    if msg.get("event") == "chat_msg":
+        # AS A TASK, NEVER AWAITED HERE, AND THAT IS A DEADLOCK FIX RATHER THAN
+        # A STYLE CHOICE. This handler runs INSIDE the bridge's socket read
+        # loop -- `async for raw in ws` -> `_dispatch` -> here -- and that loop
+        # is the only thing that reads the extension's replies. `_on_chat_message`
+        # calls `bridge.call("chat_emit")`, which sends an op and waits for a
+        # reply that can only arrive through the loop now blocked on it.
+        # MEASURED, live: every emitted line took the full 30s request timeout
+        # and then arrived as "ignoring unmatched message", while the panel
+        # still painted (the extension HAD executed the op) -- so a check that
+        # only looked at the panel would have called this working.
+        # `_ack_steer` already does exactly this, for exactly this reason;
+        # this is that mechanism, not a second one (PRINCIPLES 17).
+        _CHAT_TASKS.add(t := asyncio.create_task(_on_chat_message(msg)))
+        t.add_done_callback(_CHAT_TASKS.discard)
+        return
     if msg.get("event") != "user_note":
         return
     text = str(msg.get("text") or "").strip()
@@ -4896,6 +4958,232 @@ def _install_steering_wrappers() -> int:
         tool.fn = _wrap_for_steering(tool.fn)
         n += 1
     return n
+
+
+# ----------------------------------------------------------------------------
+# THE PANEL CHAT'S HOME TAB
+# ----------------------------------------------------------------------------
+#
+# THE HAZARD THIS CLOSES, which the hub does NOT. A `tabId`-less op bypasses tab
+# ownership entirely: `_tab_param` returns None, `_ownership_refusal` returns
+# None, and the op lands on the user's ACTIVE tab. That is survivable for a
+# terminal session because a human is sitting there watching it; a panel-chat
+# user may be reading something else in another tab while the chat works, and
+# the op would land on whatever they are looking at.
+#
+# WHY A DEFAULT AND NOT A REFUSAL. PRINCIPLES 7 prefers a refusal to a guess, and
+# this is not a guess: the chat session's home tab is a DECLARATION -- this
+# session created it, which is the same fact `_tab_owner` is built on. A refusal
+# whose recovery is always the identical single action ("call tabs_create_mcp")
+# is a design that should take the action; it would cost a model turn (~3.6s,
+# #38) on every chat for nothing.
+#
+# IT FILLS A BLANK AND NEVER OVERRIDES A DECISION, which is #46's rule verbatim
+# rather than a second spelling of it (PRINCIPLES 17) -- an explicit tabId always
+# wins. Whether a tool can even TAKE a tabId is asked of `_takes_tab`, the same
+# signature test the batch uses, never a list of tool names (#42 deleted
+# `_OBSERVES` for being a list that had to be remembered).
+#
+# SINGLE-CLIENT SEMANTICS ARE UNTOUCHED. Every path here is behind PANEL_CHAT,
+# which only the hub's own spawn sets. Outside a panel chat a missing tabId
+# still means the user's ACTIVE tab, which CLAUDE.md #46 is explicit about and
+# which existing workflows depend on. CH10 is the control that pins it.
+PANEL_CHAT = os.getenv(_chat.ENV_PANEL_CHAT, "") == "1"
+_HOME: dict[str, Any] = {"tab": None, "lock": None}
+
+
+async def _home_tab() -> Optional[int]:
+    """This chat's own tab, created on first use.
+
+    Lazily, because creating it at startup would open a tab in the user's face
+    for a chat they may never send a message to. The lock makes two concurrent
+    first-ops produce ONE tab rather than two -- cheap, and the alternative is
+    a stray tab per racing op.
+    """
+    if not PANEL_CHAT:
+        return None
+    if _HOME["lock"] is None:
+        _HOME["lock"] = asyncio.Lock()
+    async with _HOME["lock"]:
+        if _HOME["tab"] is not None:
+            return _HOME["tab"]
+        try:
+            bridge = await _bridge()
+            res = await bridge.call("tabs_create")
+            tid = (res or {}).get("tabId") if isinstance(res, dict) else None
+            if tid is not None:
+                _HOME["tab"] = int(tid)
+                _log(f"panel chat: home tab is {_HOME['tab']}")
+        except Exception as e:
+            # DEGRADE TO TODAY'S BEHAVIOUR, LOUDLY. If we cannot make a tab the
+            # op still has to go somewhere, and that somewhere is the active
+            # tab -- exactly what happens without this feature. Failing the op
+            # instead would make a chat unusable for a reason it cannot fix.
+            _log(f"panel chat: could not create a home tab ({e}); "
+                 "ops with no tabId will fall back to the active tab")
+        return _HOME["tab"]
+
+
+def _wrap_for_home_tab(fn):
+    """Fill a blank tabId with this chat session's own tab."""
+    @functools.wraps(fn)
+    async def homed(**kw):
+        # ONE GATE, AND IT IS IN `_home_tab`. This used to read
+        # `if PANEL_CHAT and kw.get("tabId") is None and ...`, which is a SECOND
+        # spelling of a fact `_home_tab()` already decides -- and the ablation
+        # proved it: removing the gate here changed nothing, because the other
+        # copy still returned None. A duplicate that cannot be ablated is a
+        # duplicate nothing tests (PRINCIPLES 17).
+        if kw.get("tabId") is None and _takes_tab(fn):
+            tid = await _home_tab()
+            if tid is not None:
+                kw["tabId"] = tid
+        return await fn(**kw)
+    # Same reason as the steering and recorder wrappers: the batch pre-flight
+    # introspects these, and a bare (**kw) signature makes every batch refuse
+    # with "missing required argument(s) kw".
+    return homed
+
+
+def _install_home_tab_wrappers() -> int:
+    """Registry only, and INNERMOST of the three.
+
+    Innermost so the recorder and the steering banner both see the args the
+    AGENT wrote rather than our default -- a flow should record what was asked
+    for, not what we filled in.
+
+    `_BATCHABLE` is deliberately NOT wrapped here: `browser_batch` threads a
+    created tab through its own steps already (#46), and the panel-chat seed
+    hooks THAT mechanism instead of running a second one over the top of it.
+    """
+    n = 0
+    for _tname, tool in list(mcp._tool_manager._tools.items()):
+        tool.fn = _wrap_for_home_tab(tool.fn)
+        n += 1
+    return n
+
+
+# ----------------------------------------------------------------------------
+# THE PANEL CHAT — a conversation the user holds in the side panel
+# ----------------------------------------------------------------------------
+#
+# Steering (#69) rides a turn that is ALREADY happening and structurally cannot
+# start one, because nothing in a browser extension can. This is the other half:
+# the hub spawns a headless `claude -p` child, and THAT is what starts turns.
+# The panel is its front end.
+#
+# WHO RUNS IT. The hub, and only the hub. The hub BROADCASTS unsolicited events
+# to every controller (so a steering note cannot reach nobody), which means this
+# handler fires in every attached session -- and the chat child's own
+# mcp_server.py is one of those. Unguarded, a chat message would make the child
+# spawn a grandchild, which would spawn a great-grandchild. Both guards are
+# load-bearing and CH12 pins them.
+_CHAT: dict[str, Any] = {"session": None, "workdir": None, "starting": False}
+
+
+def _chat_allowed_tools() -> str:
+    """Derived from the registry, never restated.
+
+    A hand-written list of tool names goes stale the first time a tool is added
+    -- which is #42's `_OBSERVES` and #16's count-is-not-an-inventory in one.
+    The server name here must match build_mcp_config's key; CH5 pins that.
+    """
+    return ",".join(f"mcp__chromebridge__{n}"
+                    for n in sorted(mcp._tool_manager._tools))
+
+
+async def _chat_emit(ev: dict) -> None:
+    """Put one line of the conversation in front of the user.
+
+    Fire-and-forget on the SAME grounds as `_ack_steer`: the child has already
+    said this, and a failed delivery must not take down the read loop that is
+    still draining its stdout.
+    """
+    bridge = STATE.get("bridge")
+    if not bridge:
+        return
+    try:
+        await bridge.call("chat_emit", **ev)
+    except Exception as e:
+        _log(f"chat_emit failed: {e}")
+
+
+async def _chat_start() -> Optional[str]:
+    """Spawn the agent. Returns an error sentence, or None on success."""
+    if _CHAT["session"] is not None and _CHAT["session"].alive:
+        return None
+    workdir = _chat.make_workdir()
+    env = dict(os.environ)
+    # The child's mcp_server.py reads this and keeps its ops off the user's
+    # active tab (see THE PANEL CHAT'S HOME TAB).
+    env[_chat.ENV_PANEL_CHAT] = "1"
+    # The re-exec guard. Without it the child's mcp_server.py would hand itself
+    # to ./.venv a second time, from a cwd that is not the repo.
+    env.pop("CHROMEBRIDGE_NO_REEXEC", None)
+    cfg = _chat.build_mcp_config(
+        python=sys.executable,
+        server=os.path.join(_ROOT, "mcp_server.py"),
+        # Passed to the CHILD's mcp_server.py, not to claude: it has to find
+        # the same hub, with the same token, on the same port span.
+        env={"BRIDGE_HOST": HOST, "BRIDGE_PORT": str(PORT),
+             "BRIDGE_TOKEN": _resolve_token(),
+             _chat.ENV_PANEL_CHAT: "1"},
+    )
+    argv = _chat.build_child_argv(cfg, _chat_allowed_tools())
+    sess = _chat.ChatSession(argv, workdir, env, _chat_emit)
+    try:
+        await sess.start()
+    except FileNotFoundError:
+        _chat.drop_workdir(workdir)
+        return ("the `claude` command is not on this server's PATH, so the panel "
+                "chat cannot start an agent.")
+    except Exception as e:
+        _chat.drop_workdir(workdir)
+        return f"could not start the chat agent: {e}"
+    _CHAT["session"], _CHAT["workdir"] = sess, workdir
+    return None
+
+
+async def _chat_stop() -> None:
+    sess, _CHAT["session"] = _CHAT["session"], None
+    if sess is not None:
+        await sess.stop()
+    _chat.drop_workdir(_CHAT.pop("workdir", None))
+    _CHAT["workdir"] = None
+
+
+async def _on_chat_message(msg: dict) -> None:
+    text = str(msg.get("text") or "").strip()
+    if not text:
+        return
+    bridge = STATE.get("bridge")
+    # GUARD 1: only the hub owns a chat child. A controller that spawned one
+    # would give the user two agents answering one question.
+    # GUARD 2: a chat child must never spawn a chat child.
+    if PANEL_CHAT or bridge is None or not getattr(bridge, "is_hub", False):
+        return
+    if _CHAT["starting"]:
+        return
+    if _CHAT["session"] is None or not _CHAT["session"].alive:
+        _CHAT["starting"] = True
+        try:
+            err = await _chat_start()
+        finally:
+            _CHAT["starting"] = False
+        if err:
+            await _chat_emit({"kind": "error", "text": err})
+            await _chat_emit({"kind": "done"})
+            return
+    sess = _CHAT["session"]
+    if not await sess.send(text):
+        # SERIAL BY CONSTRUCTION, and the panel is told which of the two
+        # reasons applies rather than being left to guess from silence.
+        await _chat_emit({
+            "kind": "error",
+            "text": ("the chat agent is still working on the previous message"
+                     if sess.busy else "the chat agent is not running"),
+        })
+        await _chat_emit({"kind": "done"})
 
 
 @mcp.tool()
@@ -5361,6 +5649,10 @@ def _flow_report(res: dict) -> str:
     return "\n".join(out)
 
 
+# FIRST, so the home-tab fill is INNERMOST: the recorder and the steering
+# banner both see the args the AGENT wrote rather than the tab we defaulted.
+# Order is load-bearing all three ways; CH11 pins it.
+_install_home_tab_wrappers()
 _install_recording_wrappers()
 # AFTER the recorder's, so steering is the OUTERMOST wrapper and the recorder
 # sees a result with no banner in it. Order is load-bearing; see _wrap_for_steering.

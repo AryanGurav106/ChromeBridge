@@ -225,6 +225,105 @@ async function queueSteer(text) {
   return note;
 }
 
+// ---------------------------------------------------------------------------
+// PANEL CHAT — the other direction
+//
+// Steering above is one-way by construction: nothing in a browser extension can
+// start a model turn, so a note RIDES a turn that is already happening. The chat
+// is the half that does start one, and the asymmetry is the whole design: the
+// hub spawns a headless `claude -p` child, this file is still only the hands.
+//
+// So the two directions are NOT symmetric and are deliberately spelled
+// differently:
+//   panel -> agent   an unsolicited `chat_msg` event, the same transport as a
+//                    steering note (the bridge's event path), because a message
+//                    typed here has to reach a process that is not asking.
+//   agent -> panel   a `chat_emit` OP, because by then the server IS talking and
+//                    an op is what it has. UNGATED and PAUSE-EXEMPT for exactly
+//                    steer_ack's reason: it names no origin and delivers no
+//                    input to any page.
+//
+// The transcript lives in storage for the reason the action log and the steer
+// queue do -- BOTH ENDS ARE DISPOSABLE. The panel document is destroyed every
+// time the panel closes and this worker is evicted on Chrome's schedule, so an
+// in-memory transcript loses the conversation the moment the user looks away.
+const CHAT_MAX = 200;
+let _chat = [];
+let _chatLoaded = false;
+// Whether the agent is mid-answer. Kept out of the message list because it is
+// state, not history: a `done` that arrives after the panel was closed must
+// still clear it, and a list of messages cannot express "nothing is happening".
+let _chatBusy = false;
+
+async function _loadChat() {
+  if (_chatLoaded) return;
+  _chatLoaded = true;
+  try {
+    const s = await chrome.storage.local.get(["bridge_chat", "bridge_chat_busy"]);
+    if (Array.isArray(s.bridge_chat)) _chat = s.bridge_chat.slice(-CHAT_MAX);
+    _chatBusy = !!s.bridge_chat_busy;
+  } catch (e) {}
+}
+
+async function _saveChat() {
+  try {
+    await chrome.storage.local.set({
+      bridge_chat: _chat, bridge_chat_busy: _chatBusy,
+    });
+  } catch (e) {}
+}
+
+function _chatId() {
+  return (self.crypto && crypto.randomUUID) ? crypto.randomUUID()
+       : String(Date.now()) + "-" + Math.random().toString(16).slice(2);
+}
+
+async function _chatPush(entry) {
+  await _loadChat();
+  _chat.push(entry);
+  if (_chat.length > CHAT_MAX) _chat = _chat.slice(-CHAT_MAX);
+  await _saveChat();
+  return entry;
+}
+
+// The user pressed send. Mirrors queueSteer: ONE writer for the list, and the
+// panel never touches the socket itself.
+async function queueChat(text) {
+  await _loadChat();
+  const t = String(text || "").trim();
+  if (!t) return null;
+  const entry = {
+    id: _chatId(),
+    // Same bound and same marked clip as a steering note, for the same reason:
+    // this is pasted into a model's context, and an unmarked clip is the silent
+    // -truncation class this codebase closed once already.
+    role: "user",
+    text: t.length > 2000 ? t.slice(0, 2000) + "…(clipped)" : t,
+    ts: Date.now(),
+  };
+  await _chatPush(entry);
+  const open = !!(ws && ws.readyState === WebSocket.OPEN);
+  if (open) {
+    try {
+      ws.send(JSON.stringify({
+        event: "chat_msg", id: entry.id, text: entry.text, ts: entry.ts,
+      }));
+    } catch (e) {
+      return { entry, sent: false };
+    }
+    // Only now: the agent has the question, so "thinking" is true rather than
+    // hopeful. A message that never left the browser must not show a spinner.
+    _chatBusy = true;
+    await _saveChat();
+    return { entry, sent: true };
+  }
+  // DELIBERATELY NOT QUEUED FOR LATER, unlike a steering note. A note is a
+  // correction to a run in flight and is still useful late; a question sent to
+  // a bridge that is DOWN would start a run minutes later, out of nowhere,
+  // against a browser the user has moved on from. Say so instead.
+  return { entry, sent: false };
+}
+
 async function broadcastAction(op, tab) {
   await _loadActionLog();
   _lastAction = {
@@ -287,6 +386,13 @@ const UNGATED_OPS = new Set([
   // message the user typed in this panel as having reached the agent. Gating it
   // on an origin would be asking a site's permission to update our own UI.
   "steer_ack",
+  // chat_emit is the same argument: it paints one line of the panel's own
+  // conversation and touches no page, resolves no tab and delivers no input.
+  // There is NO origin to gate it on — the agent speaking is not an act against
+  // a site. What the chat agent DOES to a page goes through this same gate as
+  // any other op, unchanged, because the gate sits below the hub and knows
+  // nothing about which client asked. P24/P25 pin both halves.
+  "chat_emit",
 ]);
 
 // Ops that still answer while PAUSED. They read nothing out of the page and
@@ -300,6 +406,14 @@ const PAUSE_EXEMPT_OPS = new Set([
   // acknowledgement would leave the panel showing "waiting" for a message that
   // had already landed, which is the one thing this channel must not do.
   "steer_ack",
+  // PAUSE FREEZES WHAT THE CHAT AGENT CAN DO, NOT WHETHER IT CAN SPEAK. Every
+  // op it issues against a page is refused by the check above, unchanged --
+  // that is the freeze, and it is enforced below the hub so no client can opt
+  // out of it. Gagging the agent on top of that would leave the user staring
+  // at a chat that went silent the instant they hit Pause, with no way to be
+  // told WHY nothing is happening. The refusal message is the thing they most
+  // need to read, and it arrives through here.
+  "chat_emit",
 ]);
 
 // Schemes no grant can ever unlock: Chrome refuses extension script injection and
@@ -16347,7 +16461,7 @@ async function handleOp({ id, op, params }) {
     // for the silent keepalive ping which would flood the UI — and steer_ack,
     // which touches no page at all and would put the user's own message back in
     // the feed as though the agent had done something to a tab.
-    if (op !== "ping" && op !== "steer_ack") {
+    if (op !== "ping" && op !== "steer_ack" && op !== "chat_emit") {
       try {
         const _t = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         await broadcastAction(op, _t && _t[0]);
@@ -16372,6 +16486,33 @@ async function handleOp({ id, op, params }) {
         }
         if (_n) await _saveSteer();
         result = { acknowledged: _n };
+        break;
+      }
+      case "chat_emit": {
+        // ONE LINE OF THE PANEL'S CONVERSATION. `kind` is what the panel needs
+        // to render it differently, and the four are not interchangeable:
+        //   assistant — what the agent said
+        //   tool      — what it is DOING, so a long browser task is visibly
+        //               working instead of a spinner
+        //   error     — it could not, including a permission refusal, which is
+        //               the message the user most needs to see
+        //   done      — the turn ended; this is STATE, not history, which is
+        //               why it clears a flag rather than appending a message.
+        await _loadChat();
+        const _kind = String(params.kind || "assistant");
+        if (_kind === "done") {
+          _chatBusy = false;
+          await _saveChat();
+          result = { ok: true };
+          break;
+        }
+        const _txt = String(params.text == null ? "" : params.text);
+        if (_txt.trim()) {
+          await _chatPush({
+            id: _chatId(), role: _kind, text: _txt, ts: Date.now(),
+          });
+        }
+        result = { ok: true };
         break;
       }
       case "get_active_tab": {
@@ -18407,6 +18548,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         note,
         connected: !!(ws && ws.readyState === WebSocket.OPEN),
       }))
+      .catch(() => sendResponse({ ok: false }));
+  } else if (msg && msg.kind === "chat") {
+    queueChat(msg.text)
+      .then((r) => sendResponse({
+        ok: !!(r && r.entry), sent: !!(r && r.sent),
+        connected: !!(ws && ws.readyState === WebSocket.OPEN),
+      }))
+      .catch(() => sendResponse({ ok: false, sent: false }));
+  } else if (msg && msg.kind === "clear_chat") {
+    _chat = [];
+    _chatLoaded = true;      // don't let a later load resurrect what we cleared
+    // The flag goes with it. Clearing the transcript while leaving "thinking"
+    // set would leave the panel waiting on a turn whose question is gone.
+    _chatBusy = false;
+    _saveChat()
+      .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));
   } else if (msg && msg.kind === "clear_steer") {
     _steer = [];

@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 23 suites, 1741 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1786 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 23 suites, 1741 checks, ~175s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1786 checks, ~178s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13390,3 +13390,137 @@ fixes #1–#10.
     checks, real sockets on an ephemeral port with a faked extension, because
     every property under test is in the hub's routing and bookkeeping and a stub
     extension would simply agree with whatever the file assumed).
+
+138. **THE PANEL CHAT, AND THE DEADLOCK THAT ONLY A LIVE PASS COULD FIND.**
+    #137 shipped the hub because the bridge held one client and a panel-driven
+    agent plus a terminal session would have evicted each other. This is the
+    chat itself: a question typed in the side panel, answered there, by a
+    headless `claude -p` child the hub spawns and whose `mcp_server.py`
+    attaches to that hub as a controller.
+
+    **PHASE 0 HAD VERIFIED TWO THINGS SEPARATELY AND NEITHER WAS THE ONE THAT
+    MATTERS.** #137 measured multi-turn context with `--tools ""` (no tools at
+    all), and a parent-injected MCP server reached in what looks like a single
+    turn. A panel chat is the CONJUNCTION: one process that remembers turn N at
+    turn N+1 **and** can call MCP tools on both. Measured from the SERVER's
+    side — a dummy MCP server appending to a marker file, because a child
+    claiming it called a tool is not evidence (PRINCIPLES 8):
+
+        turn1 result: 'OK'  |  turn2 result: 'ZEBRA-0777'   (never restated)
+        SAME session_id: True   e18cab14-... e18cab14-...
+        MARKER rows: [{'note':'turn1',...}, {'note':'turn2',...}]
+
+    **One thing in that output would have changed the design and was measured
+    rather than read:** the `init` frame is emitted TWICE, once per turn, which
+    reads as the MCP server being respawned — and if it were, the chat would
+    attach as a NEW controller every turn and lose its tab ownership between
+    them. Re-run with the marker recording `pid` and boot time: **same pid,
+    same boot, both turns.** The repeated `init` is cosmetic.
+
+    **THE HAZARD THE HUB DOES NOT CLOSE, CLOSED.** A `tabId`-less op bypasses
+    tab ownership entirely — `_tab_param` returns None, `_ownership_refusal`
+    returns None, and the op lands on the user's ACTIVE tab. Survivable for a
+    terminal session because a human is watching; a panel-chat user may be
+    reading something else. A server spawned with `CHROMEBRIDGE_PANEL_CHAT=1`
+    now fills a **blank** `tabId` with a home tab of its own, created lazily.
+    A default rather than a refusal because this is not a guess: the home tab
+    is a DECLARATION, the same fact `_tab_owner` is built on, and a refusal
+    whose recovery is always the identical single action costs a model turn
+    (~3.6s, #38) on every chat for nothing. It fills a blank and never
+    overrides (#46's rule verbatim), asks `_takes_tab` rather than a list of
+    tool names (#42 deleted `_OBSERVES` for being such a list), and seeds
+    `browser_batch`'s existing `_made_tab` rather than running a second
+    mechanism beside it. **CH14 is the control that single-client semantics did
+    not move**, which is the check that decided whether this could ship.
+
+    **ONE GATE, NOT TWO, AND THE ABLATION IS WHAT SAID SO.** The first version
+    also tested `PANEL_CHAT` inside the wrapper; removing it changed nothing,
+    because `_home_tab()` already returns None. **A duplicate that cannot be
+    ablated is a duplicate nothing tests** (PRINCIPLES 17).
+
+    **THE DEADLOCK, which no fixture could reach.** `_on_extension_event` runs
+    INSIDE the bridge's socket read loop — `async for raw in ws` → `_dispatch`
+    → the handler — and that loop is the only thing that reads the extension's
+    replies. `_on_chat_message` calls `bridge.call("chat_emit")`, which sends
+    an op and waits for a reply that can only arrive through the loop now
+    blocked on it. Measured live: **every emitted line took the full 30s
+    request timeout and then arrived as `ignoring unmatched message` — while
+    the panel painted correctly**, because the extension HAD executed the op.
+    A check watching only the panel would have called it working. The fix is
+    `asyncio.create_task`, which `_ack_steer` already does for exactly this
+    reason. CH28 watches the CLOCK; **CH29 is the control that the STEERING
+    path stays synchronous**, because a note must be queued before the tool
+    result it rides on is assembled.
+
+    **WHAT WAS NOT WIDENED, and it is the whole threat model.** The user
+    accepted ONE sentence, today, explicitly: *a panel chat lowers the bar for
+    starting a run from "has terminal access" to "can reach the browser
+    window"*. The child is spawned `--tools ""` — ChromeBridge MCP tools and
+    nothing else, no Bash, no Edit, no Write, no Read, no WebFetch — because a
+    shell would move that bar to arbitrary code execution, which is a different
+    sentence. Phase 0 proved MCP tools survive the flag, so the narrow version
+    costs nothing, and CH2 fails if it is removed. `--strict-mcp-config` is
+    load-bearing for the other reason: without it the child picks up this
+    repo's own `.mcp.json` and starts a SECOND chromebridge on 8766, which is
+    #17's trap by the back door (CH1).
+
+    **PAUSE FREEZES WHAT THE CHAT CAN DO, NOT WHETHER IT CAN SPEAK.** Every op
+    it issues goes through `assertOpAllowed` unchanged, below the hub — that is
+    the freeze, and P26/P27 are the controls. `chat_emit` is ungated and
+    pause-exempt for `steer_ack`'s reason: gagging the agent on top of the
+    freeze leaves the user watching a chat go silent the instant they hit
+    Pause, with no way to be told why, and the refusal is the message they most
+    need to read.
+
+    **EVERY CHAT LINE GOES IN AS `textContent`, and that check is the one that
+    earns its keep.** A chat line carries whatever the agent READ off a page
+    into a document with EXTENSION privileges. PN25 seeds an `<img onerror>`
+    and asserts nothing executed; ablated to `innerHTML` it reports
+    **`xss=True imgs=1`** — the payload really runs.
+
+    **FIVE OF MY OWN CHECKS WERE WORTH NOTHING AND THE ABLATION SAID WHICH.**
+    CH6 passed vacuously (`env.get(K) is None or env[K] == "1"`, satisfied by a
+    fixture that never sets the key — it drives the real `_chat_start` now);
+    CH13 and CH16/CH17 CRASHED rather than failing, so their arms reported
+    NOTHING, which reads identically to "the mechanism is untested"; and CH27
+    asserted that `stop()` had cleared a variable, which it does
+    unconditionally — it asks the OS now. Final matrix: **21 arms, every one
+    firing on exactly its own check.**
+
+    **LIVE, 11/11, in a throwaway Chrome with the real unpacked extension on
+    port 8917** (`tools/audit_panel_chat_live.py`, selftest shown firing
+    first): a question typed into the real panel reached a real model, its
+    `mcp_server.py` logged *"controller c1 attached"* with **no second port
+    bound**, it drove the browser through the real per-origin gate, and
+    `ZEPHYR-MARMALADE-7741` — the fixture page's `h1` — came back into the
+    panel in 5s. With the user's own tab parked on the fixture page, a
+    `tabId`-less op answered `about:blank`: the home tab, not the page they
+    were reading, which is the hazard itself measured.
+
+    **AND THE CONSENT MODEL, against the chat, is the one worth quoting.**
+    Asked about an UNGRANTED origin in the same conversation, the chat said:
+    *"I couldn't open it: ChromeBridge isn't allowed to act on
+    http://127.0.0.1:1 yet... add http://127.0.0.1:1 under Allowed sites in
+    the side panel."* One attempt, no retry loop, and the origin named. The
+    gate sits below the hub and knows nothing about which client asked, so a
+    panel-driven agent meets it exactly as a terminal session does — asserted
+    since #137 and now measured end to end (L11).
+
+    **Three defects in that probe, each caught by reading the output rather
+    than the exit code.** It read `ms._HOME` — the HUB's state — for a home tab
+    the CHILD creates in its own process (it reads the hub's `_tab_owner` now,
+    which is the declaration the hub really holds); it compared a SET of urls
+    against a LIST of pages, so two `about:blank` tabs collapsed and the
+    arithmetic said no tab was created; and it called `ms.get_url.fn`, the
+    unwrapped module global, when the wrappers live on the registry — **which
+    is also how `Rig.tool()` reaches tools, so no existing live probe exercises
+    any wrapper either.**
+
+    **Also: `timeout` does not exist on macOS, and `cmd | tail` reports
+    `tail`'s exit code.** The first Phase 0 run reported exit 0 having never
+    executed — the same misread this file already records twice (#66, #67).
+
+    Suites: 1786 checks across 24. New — `tools/test_chat.py` (CH1-CH29, 31
+    checks),
+    PN22–PN31 in `test_panel.py`, P24–P27 in `test_permissions.js`. Probe:
+    `tools/audit_panel_chat_live.py`.

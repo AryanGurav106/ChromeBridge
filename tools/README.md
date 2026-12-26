@@ -21,7 +21,7 @@ Two kinds of thing live here, and the difference matters:
   --------------------------------------------------
   delta       unit     PASS        3.3s  10/10
   ...
-  23 passed, 0 failed, 0 skipped of 23 suite(s); 1741 checks; 175s
+  24 passed, 0 failed, 0 skipped of 24 suite(s); 1786 checks; 178s
   ALL GREEN
 ```
 
@@ -60,6 +60,7 @@ Discovery is by source inspection, not a hardcoded list — add a
 | `patterns` | python | no `\b` beside a non-ASCII alternative, no ASCII class gating page text, and the auditor still fires |
 | `permissions` | node | the extension's permission/consent gate |
 | `steer` | python | the steering channel: a side-panel message rides the next tool result, exactly once, fenced as the user's words — and never drains where it would be buried |
+| `chat` | python | the PANEL CHAT: the spawn shape (which is the security surface — `--tools ""` keeps the escalation to the one that was agreed, `--strict-mcp-config` stops a second bridge on 8766), the child supervisor over real pipes, and the home tab that keeps a chat's `tabId`-less ops off the tab the user is reading. Spawns a small Python stand-in, never `claude`; needs no Chrome and no network |
 | `hub` | python | several clients on one browser: real sockets on an ephemeral port, a faked extension. Two controllers coexist instead of evicting each other, an answer reaches the controller that asked, and one client may not drive another's tab. Needs no Chrome and no network |
 | `truncate` | python | `_truncate` and `get_page_text`: truncation must never remove the payload |
 
@@ -75,7 +76,7 @@ and runs them against a fixture, so what is tested is the shipped code.
 | `generality` | non-Latin labels, shadow DOM, editors, detail levels, media |
 | `ledger` | the drop ledger: every removed element carries a rule id |
 | `overlay` | the on-page agent overlay: that it draws, and that drawing it does not reach the representation — absent from the listing, no fold shattered, **zero** mutation records after creation, and invisible to `elementsFromPoint` so the click pre-flight cannot mistake it for a blocker. Mostly CONTROLS, because "draw nothing" satisfies every invariant here except OV4/OV8. Ablation and the pre-change numbers are in its docstring and in `docs/research/UI-AGENT-FEEDBACK-2026-12.md` |
-| `panel` | the side panel itself, rendered with `chrome.*` stubbed — the steering composer, its three delivery states, the live dot's 20s window, the on-page-overlay switch, and that the card renders without throwing |
+| `panel` | the side panel itself, rendered with `chrome.*` stubbed — the chat pane (including that a page-derived chat line goes in as textContent and cannot become DOM in a privileged document), the steering composer, its three delivery states, the live dot's 20s window, the on-page-overlay switch, and that the card renders without throwing |
 | `pixels` | device-pixel to CSS-pixel screenshot normalisation at 1.0 / 1.25 / 2.0 |
 | `readiness` | the page-readiness probe (in-flight requests, `aria-busy`, progressbars). **CPU-SENSITIVE — do not run it beside a heavy Playwright sweep.** R13 ("the same page, once finished, reports quiet") and R32 (which must SATURATE the mutation ring) both assert about timing, and under load a page has not finished painting or the ring flood has not wrapped by the time the probe reads. Measured 2026-12-05: 54/56 at load 3.9, 55/56 at 2.4, **56/56 idle**, with the code unchanged throughout. A failure in exactly those two is contention until proven otherwise — check `uptime` before chasing it |
 | `shadow` | open **and closed** shadow roots: collect, click and type through `window.__mmidReg` |

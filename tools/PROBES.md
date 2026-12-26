@@ -72,6 +72,7 @@ that have never been shown capable of coming out differently.
 | `audit_observe_act_gap.py` | — | Exposure matrix for the OBSERVE-TO-ACT gap (docs/OPEN.md item 1). |
 | `audit_opacity.py` | — | `opacity:0` — what the collector deletes for it, and whether Chrome agrees. |
 | `audit_overlay_live.py` | yes | The on-page overlay, driven through the REAL extension, bridge and op router. |
+| `audit_panel_chat_live.py` | yes | THE PANEL CHAT, END TO END, in a real Chrome with the real extension. |
 | `audit_pattern_surface.py` | yes | Audit of the NON-REGEX pattern surface, classified by how each site fails. |
 | `audit_patterns.py` | — | Static audit of every pattern-match in the collector, classified by how it fails. |
 | `audit_pending_timers.py` | — | Would a PENDING-TIMER signal catch the late paint, or fire on every page? |
@@ -97,4 +98,4 @@ that have never been shown capable of coming out differently.
 
 ---
 
-70 probes, 27 with a selftest (39%).
+71 probes, 28 with a selftest (39%).

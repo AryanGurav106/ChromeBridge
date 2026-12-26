@@ -1937,16 +1937,31 @@ panel agent plus a terminal session would have evicted each other. The hub is in
 per-tab ownership so one client cannot silently drive another's tab (#39), and
 23 of 26 checks in `tools/test_hub.py` fire when their own mechanism is ablated.
 
+**CONSENT WAS GIVEN, 2026-12-26, and this is the record of it.** The sentence
+the user said yes to, explicitly, is §7's: **a panel chat lowers the bar for
+starting a run from "has terminal access" to "can reach the browser window"** —
+an unlocked unattended machine, a screen-share with control, or anyone briefly
+at the desk. The per-origin gate still bounds what any run can DO, so the blast
+radius is unchanged; the set of people who can *start* one is strictly larger.
+This was a blocker and is now a recorded decision; it is not to be re-litigated,
+and it is not to be quietly widened either.
+
+**IT IS NOT WIDENED, and the mechanism is a measurement rather than a promise.**
+The chat child is spawned with `--tools ""`, so it has the ChromeBridge MCP
+tools and nothing else: no Bash, no Edit, no Write, no Read, no WebFetch.
+Handing a panel chat a shell would move the bar to "can reach the browser
+window" → arbitrary code execution, which is a different sentence nobody agreed
+to. Phase 0 measured that MCP tools survive `--tools ""`, so the narrow version
+costs nothing. `CH2` fails the suite if the flag is removed.
+
 **What is NOT built, each with its reason:**
 
-1. **The chat UI itself.** Deliberately not shipped in the same pass as the hub
-   — a chat on an unreviewed hub is two half-features. It also needs the user to
-   say yes to the sentence in §7 of the design, which is not a detail:
-   **a panel chat lowers the bar for starting a run from "has terminal access"
-   to "can reach the browser window".** The per-origin gate still bounds what
-   any run can do, so the blast radius is unchanged; the set of people who can
-   *start* one is strictly larger. That is a real threat-model change and it is
-   the user's call, not an implementation decision.
+1. ~~**The chat UI itself.**~~ **SHIPPED** — `core/chat/session.py`, the hub
+   wiring in `mcp_server.py`, `chat_emit` in `background.js`, and the Ask Claude
+   card in the panel. 31 checks in `tools/test_chat.py`, 10 in `test_panel.py`,
+   4 in `test_permissions.js`, every one of 21 ablation arms firing, and a live
+   pass in a throwaway Chrome (`tools/audit_panel_chat_live.py`). What remains
+   open about it is item 25.
 2. **Hub handoff when the owning session exits** (§6.3). A controller is TOLD
    its hub went away — H21 — and does not re-attach. The design is to re-run
    `attach_bridge()`, so whoever binds first becomes the new hub and the rest
@@ -1974,6 +1989,51 @@ is a guess about intent.
 would actually collide, because until now two clients could not coexist. The
 refusals are built on the SHAPE of the failure (#39), not on a frequency — so if
 this is ever tuned, the first thing to get is the frequency.
+
+**The `tabId`-less hazard above is closed FOR THE CHAT and open for everyone
+else.** A panel chat fills a blank `tabId` with a home tab of its own, verified
+live (L8–L10). A terminal session still lands on the user's active tab, which is
+#46's documented behaviour and what existing workflows depend on.
+
+---
+
+### 25. The panel chat — what shipped, and the five things it cannot do `OPEN`
+
+Item 24's chat is built (`core/chat/session.py`, the hub wiring in
+`mcp_server.py`, `chat_emit` in `background.js`, the Ask Claude card). These are
+the edges, each with its evidence rather than a worry.
+
+1. **One chat per hub, and it is not addressed.** Item 24.3 said addressing a
+   steering note belongs with the chat UI. It still does: the hub broadcasts
+   `user_note` to every controller, and the chat is now one of them, so a note
+   typed in the panel reaches the chat child AND every terminal session. The
+   panel now knows there is a chat, so it could address one — that is the work,
+   and it is not done.
+2. **No resume, deliberately.** The child runs `--no-session-persistence`, so a
+   hub restart loses the conversation. The panel keeps the transcript (it is in
+   `chrome.storage.local` and survives), but the MODEL's context does not — the
+   next message starts a fresh session against a visible history, which reads
+   as amnesia. Persisting it means writing the user's conversation into
+   `~/.claude` without asking, and a stored session nothing resumes is a
+   half-contract (PRINCIPLES 14). Both halves or neither.
+3. **No Stop button.** A turn runs until the model finishes. There is
+   deliberately no turn timeout, because any number there would be chosen
+   rather than measured; the honest control is a user action, and the user
+   action is not built. Today the only stop is exiting the session.
+4. **The tool line names the tool, not the outcome.** `→ navigate <url>` says
+   what was attempted. A refusal shows only when the agent mentions it, so a
+   gate refusal mid-turn is visible in prose and not in the feed. The Activity
+   card next to it does carry every op, which is why this was not chased.
+5. **Nothing measures what a chat turn COSTS.** Each turn is a full model
+   session on the user's subscription, and there is no counter anywhere. A
+   panel chat is much easier to start than a terminal session, which is exactly
+   why the number would be worth having, and it does not exist.
+
+**What has NOT been measured, as against not built:** every live run so far
+asked a one-hop question of a local page. Nothing here exercises a long
+multi-step task, a permission refusal mid-conversation, two chats against two
+hubs, or a chat and a terminal session working at the same time. The last is
+the one the hub was built for and is the obvious next live pass.
 
 ---
 
