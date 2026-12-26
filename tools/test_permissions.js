@@ -240,6 +240,31 @@ const GATED = [
   check("P23 steer_ack still answers while paused (a note landing must not go unsaid)",
     (await refusal("steer_ack", { ids: ["x"] })) === null);
 
+  // chat_emit paints one line of the panel's own conversation. Same argument as
+  // steer_ack and the same two claims, proven rather than read off two set
+  // literals. The PAUSED half is the one that matters: pause freezes what the
+  // chat agent can DO (every page op it issues is refused by the same gate,
+  // below the hub, which P26 is the control for), and gagging it on top of that
+  // would leave the user watching a chat go silent the instant they hit Pause
+  // with no way to be told why.
+  reset();
+  check("P24 chat_emit needs no grant (the agent speaking is not an act on a site)",
+    (await refusal("chat_emit", { kind: "assistant", text: "hi" })) === null);
+  reset(); state.storage.bridge_paused = true;
+  check("P25 chat_emit still answers while paused (so the user can be told WHY)",
+    (await refusal("chat_emit", { kind: "assistant", text: "hi" })) === null);
+  // THE CONTROL, and it is the whole security claim of the panel chat: a chat
+  // agent gets NO relief anywhere else. The gate sits below the hub and knows
+  // nothing about which client asked, so a page op is refused exactly as it is
+  // for a terminal session. Without this, P24/P25 would read as "the chat is
+  // exempt" rather than "one UI op is exempt".
+  reset(); state.storage.bridge_paused = true;
+  check("P26 a page op is STILL refused while paused (chat_emit is not a bypass)",
+    /PAUSED/.test(await refusal("click") || ""));
+  reset();
+  check("P27 a page op from any client still needs the origin granted",
+    /Permission required/.test(await refusal("read_page") || ""));
+
   // -- closed schemes get their own message, not the permission one ---------
   reset(); setTab("chrome://settings");
   const closed = await refusal("click");

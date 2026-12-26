@@ -678,6 +678,65 @@ async function sendSteer() {
 }
 
 // --------------------------------------------------------------------------
+// chat
+// --------------------------------------------------------------------------
+
+// Mirrored from storage, exactly like steerNotes: background.js is the ONLY
+// writer and this document renders. Two writers for one conversation is how
+// the panel and the worker end up disagreeing about what was said.
+let chatMsgs = [];
+let chatBusy = false;
+
+function renderChat() {
+  const log = $("chat_log");
+  log.textContent = "";
+  const has = chatMsgs.length > 0;
+  $("clear_chat").hidden = !has;
+  log.hidden = !has;
+  $("chat_empty").hidden = has;
+  $("chat_busy").hidden = !chatBusy;
+  for (const m of chatMsgs) {
+    const li = document.createElement("li");
+    const role = m.role === "user" ? "user"
+               : m.role === "error" ? "error"
+               : m.role === "tool" ? "tool" : "assistant";
+    li.className = "is-" + role;
+    // textContent, and here it matters more than anywhere else in this file.
+    // A chat line carries whatever the agent READ off a page -- titles, URLs,
+    // body text -- into a document with EXTENSION privileges. Every other
+    // untrusted string in this panel already goes in this way; a single
+    // innerHTML here would be an XSS hole with the extension behind it.
+    li.textContent = role === "tool" ? "→ " + m.text : m.text;
+    log.appendChild(li);
+  }
+  // Pin to the newest. A conversation reads bottom-up and a pane that keeps
+  // its scroll position hides the answer that just arrived.
+  log.scrollTop = log.scrollHeight;
+}
+
+async function sendChat() {
+  const ta = $("chat_text");
+  const text = ta.value.trim();
+  if (!text) return;
+  ta.value = "";
+  let res = null;
+  try { res = await chrome.runtime.sendMessage({ kind: "chat", text }); } catch (e) {}
+  if (!res || !res.ok) {
+    // Put it back, for the steer composer's reason: losing what someone typed
+    // is the one failure a text box must not have.
+    ta.value = text;
+    $("chat_when").textContent = "Could not send that — try reloading the panel.";
+    return;
+  }
+  // NOT QUEUED FOR LATER, and the panel says which of the two happened. A
+  // question that waits for a reconnect would start a run minutes later
+  // against a browser the person has moved on from (see queueChat).
+  $("chat_when").textContent = res.sent
+    ? "Runs on the Claude Code session that owns this bridge."
+    : "Bridge is down — nothing was sent. Reconnect and ask again.";
+}
+
+// --------------------------------------------------------------------------
 // boot
 // --------------------------------------------------------------------------
 
@@ -685,6 +744,7 @@ async function sendSteer() {
   const saved = await chrome.storage.local.get([
     "bridge_host", "bridge_port", "bridge_token",
     "bridge_status", "bridge_last_action", "bridge_action_log", "bridge_steer",
+    "bridge_chat", "bridge_chat_busy",
     PERM_KEY, PAUSE_KEY, PENDING_KEY, DEBUG_BLOCK_KEY, OVERLAY_KEY,
   ]);
   // ABSENT MEANS ON. The overlay is the visible half of "you can see what it is
@@ -706,6 +766,9 @@ async function sendSteer() {
   paintFeed();
   steerNotes = Array.isArray(saved.bridge_steer) ? saved.bridge_steer : [];
   renderSteer();
+  chatMsgs = Array.isArray(saved.bridge_chat) ? saved.bridge_chat : [];
+  chatBusy = !!saved.bridge_chat_busy;
+  renderChat();
   paintAction(saved.bridge_last_action);
   paintStatus(saved.bridge_status);
 
@@ -789,6 +852,23 @@ $("steer_text").addEventListener("keydown", (e) => {
   sendSteer();
 });
 
+$("chat_send").addEventListener("click", sendChat);
+
+// The SAME keys as the steer composer, deliberately: one panel, one habit.
+$("chat_text").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  if (e.shiftKey && !(e.metaKey || e.ctrlKey)) return;
+  e.preventDefault();
+  sendChat();
+});
+
+$("clear_chat").addEventListener("click", async () => {
+  try { await chrome.runtime.sendMessage({ kind: "clear_chat" }); } catch (e) {}
+  chatMsgs = [];
+  chatBusy = false;
+  renderChat();
+});
+
 $("clear_steer").addEventListener("click", async () => {
   try { await chrome.runtime.sendMessage({ kind: "clear_steer" }); } catch (e) {}
   steerNotes = [];
@@ -851,6 +931,17 @@ chrome.storage.onChanged.addListener((changes, area) => {
     steerNotes = Array.isArray(changes.bridge_steer.newValue)
       ? changes.bridge_steer.newValue : [];
     renderSteer();
+  }
+  // The agent's own replies arrive here: the hub calls chat_emit, background.js
+  // writes the key, and this is what puts the answer on screen. `busy` is a
+  // SEPARATE key because "nothing is happening" is not expressible as a message.
+  if (changes.bridge_chat || changes.bridge_chat_busy) {
+    if (changes.bridge_chat) {
+      chatMsgs = Array.isArray(changes.bridge_chat.newValue)
+        ? changes.bridge_chat.newValue : [];
+    }
+    if (changes.bridge_chat_busy) chatBusy = !!changes.bridge_chat_busy.newValue;
+    renderChat();
   }
   // The gate writes bridge_pending_origin the moment it refuses an op, and the
   // panel is usually already open when that happens — this is what turns a

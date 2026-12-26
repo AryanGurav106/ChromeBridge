@@ -427,7 +427,140 @@ user having said yes to that sentence specifically.
 
 | | |
 |---|---|
-| Phase 0 | **PASS**, both legs, commands and output in §1 |
+| Phase 0 | **PASS**, both legs, commands and output in §1 — and the CONJUNCTION, §10 |
 | Phase 1 | this document |
 | Phase 2 | the hub — see `CLAUDE.md` for what landed |
-| Phase 3 | the chat UI — **not built**, and gated on §7's threat-model sentence |
+| Phase 3 | the chat UI — **SHIPPED**, §10–§12 |
+
+---
+
+## 10. Phase 0, part two: the CONJUNCTION
+
+§1 verified two things **separately**: multi-turn context with `--tools ""`
+(no tools at all), and a parent-injected MCP server reached in what looks like
+a single turn. A panel chat is neither of those — it is **one process that
+remembers turn N at turn N+1 AND can call MCP tools on both turns**, and that
+had never been tested.
+
+Probe: one child, an inline `--mcp-config`, a dummy MCP server that **appends
+to a marker file** so the call is a fact on disk rather than the child's prose.
+Turn 1 calls the tool and is told a token; turn 2 calls it again and is asked
+for the token back **without it being restated**.
+
+```
+cwd for child: /var/folders/.../p0conj-xugdnysr contains: []
+--- init advertised probe tools: ['mcp__probe__probe_ping']
+--- init mcp_servers: [{'name': 'probe', 'status': 'connected', 'source': 'dynamic'}]
+--- turn1 result: 'OK'          claimed tools: ['mcp__probe__probe_ping']
+--- turn2 result: 'ZEBRA-0777'  claimed tools: ['mcp__probe__probe_ping']
+=== SERVER-SIDE MARKER rows: [{'note': 'turn1', ...}, {'note': 'turn2', ...}]
+=== SAME session_id across turns: True e18cab14-... e18cab14-...
+=== MULTI-TURN CONTEXT CARRIED:   True
+=== TOOL RAN ON TURN 1 (server):  True
+=== TOOL RAN ON TURN 2 (server):  True
+=== CONJUNCTION: PASS
+```
+
+**One thing was measured because it would have changed the design.** The
+`init` frame is emitted **twice**, once per turn, which reads as the MCP server
+being respawned — and if it were, the chat would attach as a NEW controller
+every turn and lose its tab ownership between them. Re-run with the marker
+recording `pid` and process boot time: **same pid, same boot, both turns.** The
+server persists for the life of the child; the repeated `init` is cosmetic.
+
+---
+
+## 11. Phase 3, and where it departs from this paper
+
+### 11.1 The hazard §5.4 names, closed
+
+§5.4 says a `tabId`-less op falls back to the user's ACTIVE tab and that the
+hub cannot fix it — true, and it ends *"it is a reason the panel chat should
+create its own tab"*. That is now a rule rather than a recommendation.
+
+A server spawned with `CHROMEBRIDGE_PANEL_CHAT=1` fills a **blank** `tabId`
+with a home tab of its own, created lazily on first use.
+
+- **Why a default and not a refusal.** PRINCIPLES 7 prefers a refusal to a
+  guess, and this is not a guess: the home tab is a DECLARATION — this session
+  created it, the same fact `_tab_owner` is built on. A refusal whose recovery
+  is always the identical single action is a design that should take the
+  action, and it would cost a model turn (~3.6s, #38) on every chat.
+- **It fills a blank and never overrides**, which is #46's rule verbatim rather
+  than a second spelling (PRINCIPLES 17). Whether a tool can take a `tabId` is
+  asked of `_takes_tab` — the signature test the batch already uses — never a
+  list of tool names (#42 deleted `_OBSERVES` for being such a list).
+- **`browser_batch` is not given a second mechanism.** Its `_made_tab` seed is
+  the home tab, so #46's threading carries it.
+- **Single-client semantics are untouched**, and that is the check that decides
+  whether this ships: `CH14` pins that outside a panel chat a missing `tabId`
+  still means the user's active tab.
+
+**One gate, not two.** The first version also tested `PANEL_CHAT` inside the
+wrapper — and the ablation proved that redundant: removing it changed nothing,
+because `_home_tab()` already returns `None`. A duplicate that cannot be
+ablated is a duplicate nothing tests.
+
+### 11.2 The two channels stay apart
+
+Steering is unchanged and is NOT the chat. A note **rides** a turn that is
+already happening and cannot start one; a message **starts** one. Collapsing
+them would mean a note typed at an idle agent silently became a new run, which
+is the opposite of what #69's "the message waits" promises.
+
+They are also spelled differently on purpose: panel→agent is an unsolicited
+`chat_msg` **event** (a process that is not asking has to be reached),
+agent→panel is a `chat_emit` **op** (by then the server is talking).
+
+### 11.3 A question is NOT queued for a disconnected bridge
+
+A steering note typed while the bridge is down waits and goes out on reconnect
+— late, not lost, and still useful because it corrects a run in flight. A
+QUESTION must not: it would start a run minutes later, out of nowhere, against
+a browser the person has moved on from. The panel says so.
+
+### 11.4 Pause freezes what the chat can DO, not whether it can speak
+
+Every op the chat issues against a page goes through `assertOpAllowed`
+unchanged, below the hub, which is the freeze. `chat_emit` is pause-exempt for
+`steer_ack`'s reason: gagging the agent on top of that leaves the user watching
+a chat go silent the instant they hit Pause, with no way to be told why — and
+the refusal is the message they most need to read. `P26`/`P27` are the controls
+that this is one UI op being exempt, not the chat.
+
+### 11.5 §6.3, applied to the child
+
+The re-attach is still not built, so a hub exiting is a hard stop. The thing
+that must not happen is an orphan `claude -p` holding the user's subscription
+and a dead socket. The hub stops its child in the lifespan `finally` and tells
+the panel first; a SIGKILLed hub is covered too, because the child's stdin pipe
+closes with its parent and **5/5 measured trials show stdin EOF alone ends it**
+(median 828ms).
+
+### 11.6 What was NOT widened
+
+`--tools ""`. The chat gets the ChromeBridge MCP tools and nothing else — no
+Bash, no Edit, no Write, no Read, no WebFetch. §7's sentence is the escalation
+the user accepted; a shell would make it "can reach the browser window →
+arbitrary code execution", which is a different sentence. Phase 0 proved MCP
+tools survive the flag, so the narrow version costs nothing.
+
+---
+
+## 12. The deadlock, which only a live pass could find
+
+`_on_extension_event` runs **inside the bridge's socket read loop** —
+`async for raw in ws` → `_dispatch` → the handler — and that loop is the only
+thing that reads the extension's replies. `_on_chat_message` calls
+`bridge.call("chat_emit")`, which sends an op and waits for a reply that can
+only arrive through the loop now blocked on it.
+
+Measured live, before the fix: **every emitted line took the full 30s request
+timeout and then arrived as `ignoring unmatched message`** — while the panel
+still painted correctly, because the extension HAD executed the op. A check
+that watched only the panel would have called it working. `CH28` watches the
+clock instead; `CH29` is the control that the STEERING path stays synchronous,
+because a note must be queued before the tool result it rides on is built.
+
+The fix is `asyncio.create_task`, which `_ack_steer` already does for exactly
+this reason — one mechanism, not two.

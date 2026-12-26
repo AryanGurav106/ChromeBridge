@@ -15,7 +15,7 @@ extensions already there.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20–%203.13-blue.svg)](pyproject.toml)
 [![Tools](https://img.shields.io/badge/MCP-31%20tools-FF6B35.svg)](#what-claude-gets)
-[![Checks](https://img.shields.io/badge/tests-1%2C741%20checks-success.svg)](#running-the-tests)
+[![Checks](https://img.shields.io/badge/tests-1%2C786%20checks-success.svg)](#running-the-tests)
 
 </div>
 
@@ -353,7 +353,7 @@ not by convention.
 .venv/bin/python tools/run_tests.py                    # POSIX (run on macOS; CI runs it on Linux)
 ```
 
-**23 suites, 1,741 checks, about 175 seconds.** Eleven are browser-free; the other
+**24 suites, 1,786 checks, about 178 seconds.** Twelve are browser-free; the other
 twelve drive headless Chromium and need two packages that are deliberately not
 runtime dependencies:
 
@@ -437,6 +437,47 @@ The message is fenced and attributed because a tool result is exactly where
 can write to the side panel, so the two must never read alike.
 
 Pinned by 23 checks in `tools/test_steer.py` and 16 in `tools/test_panel.py`.
+
+---
+
+## Ask it something, in the browser
+
+The **Ask Claude** box above Steer is the other direction. Type a question,
+read the answer there, and the agent drives this browser while you watch.
+
+Steer and Ask are deliberately two channels rather than one. A steering note
+*rides* a turn that is already happening; a question *starts* one. Collapsing
+them would mean a note typed at an idle agent silently became a new run, which
+is the opposite of what the three states above promise.
+
+It still needs a Claude Code session running on this machine. Nothing in a
+browser extension can begin a model turn, so that session's `mcp_server.py`
+spawns a headless `claude -p` child, and the child's own `mcp_server.py`
+attaches back to the same bridge as a *controller* rather than binding a port
+of its own.
+
+**What it is allowed to do, and what it is not:**
+
+- **The per-origin gate applies to every op it issues, unchanged.** It is
+  checked in `background.js`, below the bridge, which knows nothing about which
+  client asked. The first op on a new site is refused and the chat tells you
+  which origin to allow — measured, not asserted.
+- **Pause freezes it**, for the same reason. It can still *speak* while paused,
+  so it can tell you why nothing is happening.
+- **It has no shell.** The child runs with no built-in tools at all — no Bash,
+  no file access, no web fetch. The browser tools are everything it has.
+- **It works in a tab of its own**, so a question answered while you are
+  reading something else does not land on the tab you are reading.
+
+**One thing to decide before you use it.** A chat box in the side panel moves
+the bar for *starting* a run from "has a terminal" to "can reach this browser
+window" — an unlocked machine, or a screen-share with control. What a run can
+*do* is unchanged, because every op still meets the gate. If that trade is not
+one you want, do not use the box; Steer and the terminal are untouched.
+
+Pinned by 31 checks in `tools/test_chat.py`, 10 more in `tools/test_panel.py`,
+4 in `tools/test_permissions.js`, and a live pass in a throwaway Chrome
+(`tools/audit_panel_chat_live.py`).
 
 ---
 

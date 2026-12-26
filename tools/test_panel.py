@@ -195,6 +195,65 @@ async def main():
               await p3.locator("#overlay_on").get_attribute("aria-checked") == "false")
         await p3.close()
 
+        # ---- the chat pane --------------------------------------------------
+        # THE SHARPEST RULE IN THIS DOCUMENT IS textContent, and the chat is
+        # where it earns its keep: a chat line carries whatever the agent READ
+        # off a page -- titles, URLs, body text -- into a document with
+        # EXTENSION privileges. PN25 is that check, and it is the reason the
+        # seeded message below is a `<img onerror>` payload rather than prose.
+        CHAT = ('window.__storage.bridge_chat = ['
+                '{id:"1", role:"user", text:"what is on this page?", ts:Date.now()},'
+                '{id:"2", role:"tool", text:"navigate https://example.test", ts:Date.now()},'
+                '{id:"3", role:"assistant",'
+                ' text:"<img src=x onerror=\\"window.__XSS=1\\">the title is Foo", ts:Date.now()}'
+                '];')
+        p4, e4 = await fresh(CHAT + "window.__storage.bridge_chat_busy = true;")
+        check("PN22 a stored conversation is rendered",
+              await p4.locator("#chat_log li").count() == 3,
+              str(await p4.locator("#chat_log li").count()))
+        check("PN23 the user's line and the agent's are told apart by class, "
+              "which is what puts them on opposite sides",
+              await p4.locator("#chat_log li.is-user").count() == 1
+              and await p4.locator("#chat_log li.is-assistant").count() == 1
+              and await p4.locator("#chat_log li.is-tool").count() == 1)
+        check("PN24 `busy` shows a working line, because a chat with no answer "
+              "yet and a chat that is broken look identical without one",
+              await p4.locator("#chat_busy").is_visible())
+        xss = await p4.evaluate("() => window.__XSS === 1")
+        html_in = await p4.evaluate(
+            "() => document.querySelectorAll('#chat_log img').length")
+        check("PN25 chat text goes in as textContent — markup from a page the "
+              "agent read must never become DOM in a privileged document",
+              xss is False and html_in == 0, f"xss={xss} imgs={html_in}")
+        check("PN26 no page errors with a conversation on screen", not e4,
+              "; ".join(e4[:2]))
+        await p4.close()
+
+        # CONTROLS. Without these, "always show the log" and "always show the
+        # working line" would satisfy PN22 and PN24 and mean nothing.
+        p5, _ = await fresh("")
+        check("PN27 CONTROL: with no conversation the log is hidden and the "
+              "invitation is shown instead",
+              await p5.locator("#chat_log").is_hidden()
+              and await p5.locator("#chat_empty").is_visible())
+        check("PN28 CONTROL: nothing in flight, so no working line",
+              await p5.locator("#chat_busy").is_hidden())
+        check("PN29 CONTROL: nothing to clear, so no Clear button",
+              await p5.locator("#clear_chat").is_hidden())
+        # Asking is the thing the pane exists for, so it is driven rather than
+        # asserted from the markup.
+        await p5.fill("#chat_text", "hello there")
+        await p5.click("#chat_send")
+        await p5.wait_for_timeout(150)
+        sent = await p5.evaluate(
+            "() => (window.__sent || []).filter(m => m.kind === 'chat').map(m => m.text)")
+        check("PN30 pressing Ask sends the question to the worker, which is the "
+              "only thing that touches the socket",
+              sent == ["hello there"], str(sent))
+        check("PN31 ...and the box is cleared, so a second press cannot resend it",
+              await p5.input_value("#chat_text") == "", )
+        await p5.close()
+
         await b.close()
 
     print(f"\n{TOTAL[0] - len(fails)}/{TOTAL[0]} panel checks passed."
