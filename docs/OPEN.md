@@ -1532,6 +1532,44 @@ are one fix.
 
 ### 23. Four declarations the listing does not print — ALL FOUR NOW SHIP `CLOSED`
 
+**A FIFTH CANDIDATE, MEASURED AND REJECTED 2026-12-27 — do not re-propose.**
+A native `<select>`'s options are drawn by the OPERATING SYSTEM: the `<option>`
+elements have no box, so there is nothing in the DOM to click and setting the
+value is the only mechanism. The listing says WHAT the options are (#31) and
+not that they cannot be clicked, so a panel chat told to "click things" scored
+its own correct action as a workaround. `tools/audit_native_select_cost.py`,
+44 frozen sites:
+
+| | |
+|---|---|
+| sites with any rendered `<select>` | 7 (15.9%) |
+| rendered selects | 43 |
+| ...ACTIONABLE | **18** |
+| ...1x1 BACKING elements | **25** |
+| reaching a PRINTED row | **3** |
+| swallowed by a fold | 8 |
+| cost | median 0.000%, mean 0.049%, worst 0.836%, 41 of 44 sites pay nothing |
+
+**Cost is near zero and so is reach, which makes it dead code rather than a
+bargain.** Three rows across 44 sites, and structurally capped besides: a fold
+member cannot carry a per-row notation.
+
+**The stronger reason is that the majority case is the OPPOSITE case.** 25 of
+43 are the hidden 1x1 native `<select>` a styled component library keeps behind
+a div-based listbox -- and for a styled widget the options ARE clickable real
+DOM. A rule keyed on the `select` tag would mislabel the larger population, and
+telling an agent it cannot click something it can is worse than saying nothing.
+
+**The live case needed no fix.** The agent used the right mechanism and
+reported it honestly; what it got wrong was scoring itself down against a
+"click things" instruction. That is a reporting nuance, not a lost capability.
+
+**My own ground truth was wrong first, in the direction that damns the
+collector** -- 43 rendered against 11 in the entries, which reads as 32 dropped
+controls. Re-derived (#16): chakra's 23 are all 1x1, and react_aria's carry
+mmids and collapse with their visible wrapper (#28). The probe counts
+`actionable` separately now.
+
 > **CLOSED 2026-12-05.** `group=` and the drag-cursor family in #121, `(sort=…)`
 > and the no-declared-bounds note in #122. Every one reads a declaration, none
 > introduced a threshold or a wordlist, and each carries both halves plus an

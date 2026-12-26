@@ -68,6 +68,7 @@ that have never been shown capable of coming out differently.
 | `audit_m2w_misses.py` | — | The nine Mind2Web misses: is each one a GAP, or a decided trade-off? |
 | `audit_mind2web_labels.py` | — | Audit the Mind2Web LABEL SET and the crediting rule `bench_mind2web.py` uses. |
 | `audit_name_correctness.py` | yes | Is the name we PRINT the RIGHT name for that element? Our AccName against Chrome's. |
+| `audit_native_select_cost.py` | — | What a "these options are not clickable" notation on a native <select> costs. |
 | `audit_observe_act_extra.py` | — | --drift and --cost halves of audit_observe_act_gap.py (kept apart so the matrix stays readable). |
 | `audit_observe_act_gap.py` | — | Exposure matrix for the OBSERVE-TO-ACT gap (docs/OPEN.md item 1). |
 | `audit_opacity.py` | — | `opacity:0` — what the collector deletes for it, and whether Chrome agrees. |
@@ -98,4 +99,4 @@ that have never been shown capable of coming out differently.
 
 ---
 
-71 probes, 28 with a selftest (39%).
+72 probes, 28 with a selftest (39%).
