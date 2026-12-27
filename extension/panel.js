@@ -264,7 +264,13 @@ function paintAction(a) {
   lastAction = a || null;
   const empty = $("tab_empty");
   const live = $("tab_live");
-  if (!lastAction) { empty.hidden = false; live.hidden = true; return; }
+  // The header's second line is the one fact a side panel must answer from
+  // every segment: what is it doing RIGHT NOW. With nothing to report it says
+  // what the product is instead, so the header never has an empty row and
+  // never prints "— · —".
+  $("now_idle").hidden = !!lastAction;
+  $("now_live").hidden = !lastAction;
+  if (!lastAction) { empty.hidden = false; live.hidden = true; renderSegs(); return; }
 
   empty.hidden = true;
   live.hidden = false;
@@ -284,6 +290,62 @@ function paintAction(a) {
 function paintLive() {
   const on = !!(lastAction && lastAction.ts && (Date.now() - lastAction.ts) < LIVE_MS);
   $("live_dot").hidden = !on;
+  renderSegs();
+}
+
+// --------------------------------------------------------------------------
+// segments
+// --------------------------------------------------------------------------
+//
+// Three views, one visible at a time, and the view is the only thing in the
+// panel that scrolls. A reader on Chat must still be able to tell that the
+// other two have something to say, so each segment carries the SMALLEST true
+// signal for its own view and nothing else:
+//
+//   Chat      a live dot while a turn is in flight
+//   Activity  a live dot while the agent acted within LIVE_MS, amber if
+//             trusted input is blocked (a fact that belongs to that view)
+//   Sites     the grant COUNT always, plus an accent dot while a permission
+//             is refused and unanswered
+//
+// A refused permission ALSO raises the pinned card above these, which is what
+// actually satisfies "impossible to miss"; the dot is what points at the view
+// once the card has been dismissed with "Not now".
+
+const VIEW_KEY = "cb_view";
+const VIEWS = ["chat", "activity", "sites"];
+
+function setView(name) {
+  if (!VIEWS.includes(name)) name = "chat";
+  document.querySelectorAll("[data-view]").forEach((el) => {
+    el.hidden = el.dataset.view !== name;
+  });
+  document.querySelectorAll("[data-seg]").forEach((b) => {
+    b.setAttribute("aria-selected", b.dataset.seg === name ? "true" : "false");
+  });
+  // A view choice on a daily working surface is remembered (keyline layout
+  // law 9's product dial). localStorage, like the old fold state: it is a
+  // per-panel view preference, nothing else reads it, and losing it costs one
+  // tap.
+  try { localStorage.setItem(VIEW_KEY, name); } catch (e) {}
+}
+
+function renderSegs() {
+  const liveAct = !!(lastAction && lastAction.ts && (Date.now() - lastAction.ts) < LIVE_MS);
+  const blocked = !!(dbgBlock && dbgBlock.ts);
+  const pending = !!(permReq && permReq.origin && !perms.origins[permReq.origin]);
+
+  $("seg_chat_dot").hidden = !chatBusy;
+
+  // Amber outranks the live dot: one is "it is working", the other is "it
+  // tried and Chrome refused it", and the second is the one you would open
+  // the view to read.
+  const act = $("seg_act_dot");
+  act.hidden = !(liveAct || blocked);
+  act.classList.toggle("is-warn", blocked);
+  act.classList.toggle("is-live", !blocked && liveAct);
+
+  $("seg_sites_dot").hidden = !pending;
 }
 
 function paintFeed() {
@@ -410,10 +472,13 @@ function renderPermReq() {
   if (!origin || perms.origins[origin]) { card.hidden = true; return; }
   card.hidden = false;
   $("perm_origin").textContent = origin;
+  // "below" was true when the grant list sat under this card in one scroll.
+  // It is in the Sites segment now, and a sentence that points somewhere the
+  // reader cannot see is worse than one that names the place.
   $("perm_why").textContent =
     `Claude Code tried to ${opPhrase(permReq.op)} ${relTime(permReq.ts)} and was refused. ` +
     `Allowing this site lets it read and act on every page there, with your session, ` +
-    `until you revoke it below.`;
+    `until you revoke it under Sites.`;
 }
 
 // Ask the worker what the GATE would resolve for the current tab. The panel does
@@ -554,6 +619,7 @@ function renderAccess() {
   renderPreGrant();
   renderSites();
   renderBlocked();
+  renderSegs();
 }
 
 // A grant only ever originates from a click in this document. background.js
@@ -767,7 +833,14 @@ function renderChat() {
   }
   // Pin to the newest. A conversation reads bottom-up and a pane that keeps
   // its scroll position hides the answer that just arrived.
-  log.scrollTop = log.scrollHeight;
+  //
+  // The SCROLLER is the view, not the list: the log's own 340px max-height is
+  // gone, because a scroll inside a scroll bounded the conversation while the
+  // page around it was free to grow. Guarded, because the element is read by
+  // id and a rename would otherwise throw mid-render and leave the pane blank.
+  const sc = $("chat_scroll");
+  if (sc) sc.scrollTop = sc.scrollHeight;
+  renderSegs();
 }
 
 async function sendChat() {
@@ -797,6 +870,11 @@ async function sendChat() {
 // --------------------------------------------------------------------------
 
 (async function init() {
+  // Before the first paint, so the panel never flashes Chat and then jumps.
+  let startView = "chat";
+  try { startView = localStorage.getItem(VIEW_KEY) || "chat"; } catch (e) {}
+  setView(startView);
+
   const saved = await chrome.storage.local.get([
     "bridge_host", "bridge_port", "bridge_token",
     "bridge_status", "bridge_last_action", "bridge_action_log", "bridge_steer",
@@ -1029,26 +1107,33 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // --------------------------------------------------------------------------
-// folding cards — presentation only
+// segments and the setup sheet — presentation only
 // --------------------------------------------------------------------------
 
-// Remember which cards the user folded. localStorage, not chrome.storage: it is
-// a per-panel view preference, nothing else reads it, and losing it costs one
-// click. Wrapped because storage can be unavailable, and the panel must render
-// identically without it. #dbg_block carries no data-fold on purpose — a fresh
-// warning should never arrive pre-collapsed.
-document.querySelectorAll("details[data-fold]").forEach((d) => {
-  const key = `cb_fold_${d.dataset.fold}`;
-  try {
-    const v = localStorage.getItem(key);
-    if (v !== null) d.open = v === "1";
-  } catch (e) {}
-  d.addEventListener("toggle", () => {
-    try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {}
+document.querySelectorAll("[data-seg]").forEach((b) => {
+  b.addEventListener("click", () => setView(b.dataset.seg));
+});
+
+// Left/Right move between segments, which is what a tablist is expected to do
+// and is the only way to reach the other views from the keyboard without
+// tabbing through the whole composer.
+document.querySelectorAll("[data-seg]").forEach((b, i, all) => {
+  b.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const next = all[(i + d + all.length) % all.length];
+    setView(next.dataset.seg);
+    next.focus();
   });
 });
 
-// Buttons that live in a card's header (Clear, Dismiss) act; they never fold it.
-document.querySelectorAll("summary button").forEach((b) => {
-  b.addEventListener("click", (e) => e.preventDefault());
+// The setup sheet. `Done` and Escape both close it; Escape closes ONE layer,
+// which here is the sheet and nothing else.
+$("settings_close").addEventListener("click", () => { $("settings").open = false; });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("settings").open) {
+    e.preventDefault();
+    $("settings").open = false;
+  }
 });

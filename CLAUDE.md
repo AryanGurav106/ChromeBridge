@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1810 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1833 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1810 checks, ~178s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1833 checks, ~183s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13129,6 +13129,130 @@ granted in the side panel is refused with the same message the agent gets.
     `inner_text()` on a locator matching nothing waits out the full 30s and
     throws, so the ablated arm died and PN40/PN41 reported nothing -- untested
     rather than broken.
+
+141. **THE PANEL REDESIGN, AND THE LAYOUT THAT WAS REJECTED IS THE ONE WORTH
+    RECORDING.** #136 restyled the panel and #139 reordered its cards; both
+    treated it as a stack of accordions and neither asked whether a stack is
+    the right shape. The owner's reading — "too much dropdown, the main stuff
+    is Ask Claude" — is a layout complaint, so it got a measurement before a
+    redesign (`scratchpad/measure_panel.py`, 400x820):
+
+    | state | document | screens | chat share | activity share |
+    |---|---|---|---|---|
+    | first run | 1,404px | 1.71 | 18.9% | 7.5% |
+    | chat mid-turn | 1,449px | 1.76 | 33.9% | 15.4% |
+    | **long chat** | **1,711px** | **2.08** | **31.0%** | **26.2%** |
+
+    **On the longest conversation the Activity feed got 447px of unbounded
+    page while the 15-message conversation sat in a 340px inner scroller** — a
+    scroll inside a scroll, with the wrong one bounded. Seven `<details>`
+    headers at ~42px each, three of them saying "None yet / Idle / Nothing
+    yet" for ~350px.
+
+    **WHAT SHIPPED:** a header carrying what it is doing NOW, a pinned band
+    for only the states that block everything (Paused, Permission requested),
+    three segments (Chat / Activity / Sites), ONE scrolling view, and the
+    composer docked at the bottom. Setup — connection detail, token, host,
+    port, the overlay switch — moves behind a gear. Steer moves into Activity,
+    which is the rationale its own HTML comment always carried: *you read what
+    the agent just did, then say something about it.*
+
+    | 400x640, an ordinary laptop panel | before | after |
+    |---|---|---|
+    | states with the composer ON SCREEN | **3 of 8** | **8 of 8** |
+    | long chat, messages readable | 7/15 | 9/15 |
+    | paused+pending, messages readable | 0/2 | 2/2 |
+
+    **THE REJECTED LAYOUT IS THE INTERESTING ONE: chat as the whole panel,
+    everything else in an overlay.** It is what the Claude-in-Chrome and Cowork
+    references do and it is wrong here, because **ChromeBridge is also driven
+    from the TERMINAL** — where the chat is empty and Activity is the entire
+    product. That mode would have been left looking at a blank panel. One
+    constraint, and it is the whole reason this is segments rather than a chat
+    surface. Also rejected: **Sites behind the gear**, because granting then
+    costs two taps and the pre-grant row disappears — consent is not a setting;
+    and tabs with no pinned band, because a pending permission on a segment you
+    are not looking at needs a badge AND an auto-switch, where pinning needs
+    neither and cannot be scrolled past.
+
+    **THE HARD CONSTRAINT WAS THE ONE THING I SAID I WOULD REJECT OUTRIGHT, and
+    it is pinned by a pair rather than a claim.** The panel has no
+    `scrollIntoView` and no auto-open for a pending grant, so in the stacked
+    layout the card's visibility depended entirely on where the reader happened
+    to be scrolled — and a reader with a conversation open is scrolled DOWN.
+    PNL6 (the card is on screen) passes in BOTH arms and is the control; **PNL7
+    is the finding** — it is still on screen after the reader has been driven
+    to the end of every scroller on the page (`window.scrollTo(0, 1e6)` plus
+    `scrollTop = 1e6` on every element). PNL8 pins that Allow is on screen with
+    it. **PNL10 is what stops "pin a 220px card always" satisfying all four**:
+    with nothing blocking, the blocking band costs ZERO height.
+
+    **THREE EXISTING CHECKS REWRITTEN TO THEIR INVARIANT, which is the honest
+    kind (#30's TR8d precedent).** PN2 asserted `details[data-fold='steer']` —
+    the accordion Steer happened to live in, an implementation rather than a
+    claim; it now asserts the composer is REACHABLE in one tap and visible once
+    there, which is strictly stronger. PN18's assertion is byte-identical
+    (`bridge_overlay` is written false, which is what the worker reads); only
+    the route is longer, and it opens `#settings` directly rather than clicking
+    the gear so that the check stays about the switch. And `fresh()` now seeds
+    a token, because the panel opens on Setup with none BY DESIGN — PNL20
+    covers the tokenless case on purpose and **PNL22 is the control that a
+    configured panel does NOT open on Setup**, without which "always open
+    Setup" would pass PNL20 and bury the product.
+
+    **PN5/PN6 WERE MADE NON-VACUOUS on the way**: they assert `#steer_list` and
+    `#clear_steer` start hidden, and on the Chat segment everything in Activity
+    is hidden for a second reason — so they now run with the view already open.
+
+    **TWO HARNESSES WERE WRONG BEFORE THE PRODUCT WAS, both caught by running.**
+    The messages-on-screen ruler did not intersect with the CLIPPING ancestor,
+    so it scored the old layout 12/15 where it really showed 7 — i.e. it was
+    flattering the thing being replaced. And `shoot_panel.py` ran its whole job
+    on import, writing seven stray PNGs into the worktree root; that is the
+    exact trap `test_panel.py` carries a guard for.
+
+    **A `position: fixed` SHEET MEASURED 400x0 AND RENDERED NOTHING.** `.top`
+    carries `backdrop-filter`, which makes it the containing block for every
+    fixed descendant. Found by measuring rather than by reading, and the sheet
+    is a flex band now — no fixed positioning and no header-height constant to
+    go stale.
+
+    **VERIFIED BY HAND rather than taken from the report** (ORCHESTRATION rule
+    1): every before/after screenshot opened; the full suite re-run in the main
+    checkout where C29 is live; **PN25 ablated** — `li.textContent` swapped for
+    `li.innerHTML` makes it fail at `xss=True imgs=1`, so the seeded
+    `<img onerror>` really executes and exactly one check notices, which is
+    what makes the XSS guard load-bearing rather than decorative; all **70 ids
+    `panel.js` reads still present** in the markup; the stated count swept in
+    all four places INCLUDING the percent-encoded shields.io badge
+    (`1%2C833`), which is #67's trap; and the two surviving `1810` strings
+    confirmed to be an unrelated `+1810%` token figure and #140's own historical
+    line, which the count-drift note says to leave alone.
+
+    **One over-claim corrected:** the report says there is no `innerHTML`
+    anywhere in `extension/`. There is one, in `background.js`, and it is #136's
+    agent overlay — pre-existing, unchanged, and not in the panel. Nothing new
+    was introduced; the sentence was just wider than the fact.
+
+    **NOT VERIFIED, and it is the one that matters: this has never been
+    rendered in a real Chrome side panel.** Everything is Playwright with
+    `chrome.*` stubbed. In particular **Chrome draws its own panel header above
+    ours**, and our `<h1>ChromeBridge</h1>` may duplicate it — worth one look
+    before this is trusted. Also unverified: view memory across a real panel
+    close (tested across a Playwright reload), any assistive technology (the
+    tablist/tab/tabpanel wiring and `aria-selected` pairing were checked
+    programmatically, which is not a screen-reader pass), RTL, and widths below
+    340 or above 640. **The `dbg_block` notice is a deliberate demotion** from a
+    235px banner to an amber dot on the Activity segment — patterns law 22, on
+    the grounds that it does not block and the agent sees the refusal in its own
+    message — and there is no live evidence either way for whether that is too
+    quiet.
+
+    Suites: 1,833 checks across 24. New — `PNL1`-`PNL22` in `test_panel.py`,
+    of which **13 FAIL against the pre-change extension** and **10 pass in both
+    arms as controls**; PNL14/PNL15 are documented as a mutually-controlling
+    pair, because the old layout has no view to default to and so can supply no
+    cross-arm control for view memory.
 
 ## Debugging starting points
 

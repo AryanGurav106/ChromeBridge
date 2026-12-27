@@ -79,6 +79,28 @@ async def main():
         print(f"  {'PASS' if ok else 'FAIL'}  {name}" + (f"  - {detail}" if detail else ""))
         if not ok: fails.append(name)
 
+    # GUARDED, because this suite is also run against OLDER copies of the
+    # extension to prove a check can fail. A bare .click() on a selector that
+    # does not exist there waits out the 30s timeout and then THROWS, so the
+    # whole ablated run reports nothing at all -- untested rather than broken,
+    # which is the one outcome this file exists to avoid.
+    async def tap(pg, sel):
+        if await pg.locator(sel).count() == 0:
+            return False
+        try:
+            await pg.click(sel, timeout=2500)
+            return True
+        except Exception:
+            return False
+
+    # Same reason as `tap`: get_attribute on a locator matching NOTHING waits
+    # out the timeout and throws, which ends the run instead of failing a
+    # check.
+    async def attr(pg, sel, name):
+        if await pg.locator(sel).count() == 0:
+            return None
+        return await pg.locator(sel).first.get_attribute(name)
+
     async with async_playwright() as p:
         b = await p.chromium.launch()
         pg = await b.new_page()
@@ -90,17 +112,36 @@ async def main():
         await pg.wait_for_timeout(400)
 
         check("PN1 the panel renders with no page error", not errors, "; ".join(errors[:2]))
-        check("PN2 the Steer card exists", await pg.locator("details[data-fold='steer']").count() == 1)
+
+        # This page has no stored token, so the panel opens ON SETUP — which is
+        # the product being right (a chat box you can type into that silently
+        # cannot send is worse than a setup screen). Close it before driving
+        # anything else; PNL20-PNL22 assert that behaviour deliberately.
+        await tap(pg, "#settings_close")
+        await pg.wait_for_timeout(200)
+
+        # REWRITTEN with the layout. It asserted `details[data-fold='steer']`,
+        # which was the accordion card Steer used to live in — an
+        # implementation, not a claim. The claim is that the Steer composer is
+        # REACHABLE: one tap from wherever the reader is, and actually on
+        # screen once taken. Encoding the container is how a check survives a
+        # redesign while testing nothing (PRINCIPLES 11, and TR8d's precedent).
+        await tap(pg, "[data-seg='activity']")
+        await pg.wait_for_timeout(200)
+        check("PN2 the Steer composer is reachable in one tap and visible once there",
+              await pg.locator("#steer_text").is_visible()
+              and await pg.locator("#steer_send").is_visible())
         check("PN3 composer + send button are present",
               await pg.locator("#steer_text").count() == 1 and await pg.locator("#steer_send").count() == 1)
         check("PN4 the limit is stated up front, not hidden",
               "next browser action" in (await pg.locator("#steer_when").text_content()))
+        # PN5/PN6 are only worth anything with the view ALREADY open: on the
+        # Chat segment every element in Activity is hidden for a second reason
+        # and both would pass vacuously.
         check("PN5 the note list starts hidden", await pg.locator("#steer_list").is_hidden())
         check("PN6 Clear is hidden while there is nothing to clear",
               await pg.locator("#clear_steer").is_hidden())
 
-        # open the card and send one
-        await pg.locator("details[data-fold='steer'] summary").click()
         await pg.fill("#steer_text", "the filter is in the left sidebar")
         await pg.click("#steer_send")
         await pg.wait_for_timeout(300)
@@ -157,11 +198,15 @@ async def main():
         # the panel reads it once in init(). The live dot in particular cannot be
         # tested on the page above: with no bridge_last_action, paintAction()
         # returns early and the dot is never painted either way.
+        # A token is seeded on every one of these: without one the panel opens
+        # on Setup by design, which hides the views, and a check about the chat
+        # would then be failing for a reason that has nothing to do with the
+        # chat. PNL20 is where the tokenless case is asserted on purpose.
         async def fresh(seed):
             p2 = await b.new_page()
             errs = []
             p2.on("pageerror", lambda e: errs.append(str(e)))
-            await p2.add_init_script(STUB + seed)
+            await p2.add_init_script(STUB + 'window.__storage.bridge_token = "t";' + seed)
             await p2.goto((ROOT / "extension" / "panel.html").as_uri())
             await p2.wait_for_timeout(350)
             return p2, errs
@@ -173,15 +218,25 @@ async def main():
 
         p2, e2 = await fresh(RECENT)
         check("PN16 the overlay switch defaults ON when nothing is stored",
-              await p2.locator("#overlay_on").get_attribute("aria-checked") == "true")
+              await attr(p2, "#overlay_on", "aria-checked") == "true")
         check("PN17 a recent action lights the live dot",
               await p2.locator("#live_dot").is_visible())
-        await p2.click("#overlay_on")
+        # The overlay switch is configuration, so it moved into Setup with the
+        # rest of it. The check's claim is unchanged — turning it off writes
+        # the key the worker reads — only the route to the control is longer.
+        # Reached by opening #settings rather than by clicking the gear: that
+        # is a <details> in every version of this panel, so this line is about
+        # the switch and not about how Setup is opened (PNL20/PNL21 drive the
+        # gear and Escape).
+        await p2.evaluate("() => { const d = document.getElementById('settings');"
+                          " if (d) d.open = true; }")
+        await p2.wait_for_timeout(200)
+        await tap(p2, "#overlay_on")
         await p2.wait_for_timeout(150)
         stored = await p2.evaluate("() => window.__storage.bridge_overlay")
         check("PN18 turning it off writes bridge_overlay=false, which is what the worker reads",
               stored is False and
-              await p2.locator("#overlay_on").get_attribute("aria-checked") == "false",
+              await attr(p2, "#overlay_on", "aria-checked") == "false",
               f"stored={stored!r}")
         check("PN19 no page errors on the seeded panel", not e2, "; ".join(e2[:2]))
         await p2.close()
@@ -192,7 +247,7 @@ async def main():
         check("PN20 CONTROL: a 10-minute-old action does NOT light the live dot",
               await p3.locator("#live_dot").is_hidden())
         check("PN21 CONTROL: a stored false is reflected, so the switch is not painted ON blindly",
-              await p3.locator("#overlay_on").get_attribute("aria-checked") == "false")
+              await attr(p3, "#overlay_on", "aria-checked") == "false")
         await p3.close()
 
         # ---- the chat pane --------------------------------------------------
@@ -333,6 +388,267 @@ async def main():
         check("PN31 ...and the box is cleared, so a second press cannot resend it",
               await p5.input_value("#chat_text") == "", )
         await p5.close()
+
+        # ===================================================================
+        # THE LAYOUT
+        # ===================================================================
+        # It was seven stacked <details> cards. Measured in a 400x820 panel,
+        # the document ran 1,149-1,707px -- 1.4 to 2.1 screens -- and the
+        # conversation never got more than 34% of it; on the longest chat the
+        # ACTIVITY FEED took 26.2% while the 15-message conversation sat in a
+        # 340px inner scroller. Every check below is about that, and every one
+        # of them fails against the stacked layout.
+        #
+        # These use a REAL PANEL VIEWPORT. The pages above run at Playwright's
+        # 1280x720 default, where a 1,700px document still scrolls but nothing
+        # about a 400px side panel is being measured.
+        async def panel(seed, w=400, h=820):
+            pp = await b.new_page(viewport={"width": w, "height": h})
+            errs = []
+            pp.on("pageerror", lambda e: errs.append(str(e)))
+            await pp.add_init_script(STUB + 'window.__storage.bridge_token = "t";' + seed)
+            await pp.goto((ROOT / "extension" / "panel.html").as_uri())
+            await pp.wait_for_timeout(400)
+            return pp, errs
+
+        LONGCHAT = ("window.__storage.bridge_chat = (function(){ const o=[];"
+                    "for (let i=0;i<9;i++){"
+                    "o.push({id:'u'+i, role:'user', text:'question number '+i, ts:Date.now()-((9-i)*60000)});"
+                    "o.push({id:'t'+i, role:'tool', text:'read_page', ts:Date.now()-((9-i)*60000)+2000});"
+                    "o.push({id:'a'+i, role:'assistant',"
+                    " text:'A reply long enough to take a couple of lines in a narrow panel, number '+i,"
+                    " ts:Date.now()-((9-i)*60000)+4000});"
+                    "} return o; })();")
+        PENDING = ('window.__storage.bridge_pending_origin = '
+                   '{origin:"https://mail.google.com", op:"get_interactive_elements", ts:Date.now()-3000};')
+        BLOCKED = ('window.__storage.bridge_debugger_block = '
+                   '{tabId:7, url:"https://app.test/login", extensions:["Passbolt"], ts:Date.now()-9000};')
+
+        # Is this element's box inside the viewport the reader is looking at?
+        IN_VIEW = """(sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) return false;
+          return r.top >= 0 && r.bottom <= window.innerHeight;
+        }"""
+
+        # 640 high, not the 820 the screenshots use: a Chrome side panel is as
+        # tall as the window's content area, and on a laptop that is routinely
+        # 600-700px. MEASURED on the stacked layout, the composer sat at
+        # 648..710 whatever the panel height, so it was off screen at 600 and
+        # 640 and on screen at 720+. A check run only at 820 would pass on
+        # both layouts and prove nothing.
+        pL, eL = await panel(LONGCHAT, h=640)
+        doc_h = await pL.evaluate("() => document.documentElement.scrollHeight")
+        vp_h = await pL.evaluate("() => window.innerHeight")
+        check("PNL1 the panel is a FIXED FRAME — the document itself does not "
+              "scroll, so nothing above the conversation can push the composer "
+              "off the bottom",
+              doc_h <= vp_h + 1, f"doc={doc_h} viewport={vp_h}")
+
+        # One scroller, and it is the conversation. Two nested scrollers is
+        # what bounded a 15-message chat to a 340px window while the page
+        # around it grew to 1,707px.
+        scrollers = await pL.evaluate("""() => {
+          const out = [];
+          document.querySelectorAll('body *').forEach(el => {
+            if (!el.checkVisibility || !el.checkVisibility()) return;
+            if (el.scrollHeight - el.clientHeight > 4) {
+              const ov = getComputedStyle(el).overflowY;
+              if (ov === 'auto' || ov === 'scroll') out.push(el.id || el.className);
+            }
+          });
+          if (document.scrollingElement.scrollHeight
+              - document.scrollingElement.clientHeight > 4) out.push('<document>');
+          return out;
+        }""")
+        check("PNL2 exactly ONE thing scrolls, and it is the conversation",
+              len(scrollers) == 1 and "chat_scroll" in str(scrollers[0]), str(scrollers))
+
+        check("PNL3 the composer is on screen with a long conversation open — "
+              "it is docked, not the last item of a 1,700px stack",
+              await pL.evaluate(IN_VIEW, "#chat_text") is True)
+        check("PNL3b ...and so is the newest message, because the conversation "
+              "is pinned to the bottom rather than the top",
+              await pL.evaluate(IN_VIEW, "#chat_log li:last-child") is True)
+        check("PNL4 no page errors on the framed layout", not eL, "; ".join(eL[:2]))
+
+        # CONTROL. Without this, a layout that simply clipped everything would
+        # satisfy PNL1-PNL3 while showing the reader nothing.
+        # Intersected with every SCROLLING ANCESTOR, not just the viewport: a
+        # message inside a 340px inner scroller sits at a viewport coordinate
+        # while being clipped out of sight, and counting it made the stacked
+        # layout score 12 of 15 visible where it showed 7.
+        shown = await pL.evaluate("""() => {
+          const vh = window.innerHeight;
+          return [...document.querySelectorAll('#chat_log li')].filter(el => {
+            const r = el.getBoundingClientRect();
+            let top = r.top, bot = r.bottom;
+            for (let a = el.parentElement; a; a = a.parentElement) {
+              const ov = getComputedStyle(a).overflowY;
+              if (ov === 'auto' || ov === 'scroll' || ov === 'hidden') {
+                const ar = a.getBoundingClientRect();
+                top = Math.max(top, ar.top); bot = Math.min(bot, ar.bottom);
+              }
+            }
+            return Math.min(bot, vh) - Math.max(top, 0) > 4;
+          }).length;
+        }""")
+        check("PNL5 CONTROL: the frame SHOWS more of the conversation, it does "
+              "not just hide the overflow — a 27-entry thread puts several on "
+              "screen at once", shown >= 5, f"visible={shown} of 27")
+        await pL.close()
+
+        # ---- the hard constraint -------------------------------------------
+        # A refused permission must be impossible to miss. The panel has no
+        # scrollIntoView and no auto-open, so in the stacked layout the card's
+        # visibility depended entirely on where the reader happened to be
+        # scrolled — and a reader with a conversation open is scrolled DOWN.
+        pP, eP = await panel(LONGCHAT + PENDING)
+        check("PNL6 a refused permission is on screen",
+              await pP.evaluate(IN_VIEW, "#perm_req") is True)
+        # Drive the reader to the bottom of everything that can move.
+        await pP.evaluate("""() => {
+          window.scrollTo(0, 1e6);
+          document.querySelectorAll('*').forEach(el => { try { el.scrollTop = 1e6; } catch (e) {} });
+        }""")
+        await pP.wait_for_timeout(250)
+        check("PNL7 ...and it is STILL on screen after the reader has scrolled "
+              "to the end of the conversation — it is pinned above the views, "
+              "not the first card of a scroll",
+              await pP.evaluate(IN_VIEW, "#perm_req") is True)
+        check("PNL8 ...and Allow is on screen with it, so granting is one tap "
+              "from wherever the reader was",
+              await pP.evaluate(IN_VIEW, "#perm_allow") is True)
+        check("PNL9 ...and the Sites segment is marked too, so the request is "
+              "still findable after 'Not now'",
+              await pP.locator("#seg_sites_dot").is_visible())
+        await pP.close()
+
+        # CONTROL for all four, and keyed on the CLAIM rather than on the new
+        # element: with nothing blocking, nothing is spent on a banner. Keyed
+        # on `.pinned` it could only ever fail against a layout that has no
+        # such band, which would make it a second assertion about the fix
+        # rather than a control. Without this, "pin a 220px card always" would
+        # satisfy PNL6-PNL9 and make the panel worse.
+        pQ, _ = await panel(LONGCHAT)
+        blocking_h = await pQ.evaluate("""() => {
+          let h = 0;
+          for (const id of ['perm_req', 'paused_banner']) {
+            const el = document.getElementById(id);
+            if (el && el.checkVisibility && el.checkVisibility())
+              h += el.getBoundingClientRect().height;
+          }
+          return Math.round(h);
+        }""")
+        check("PNL10 CONTROL: nothing blocking, so no banner takes any height",
+              blocking_h == 0, f"h={blocking_h}")
+
+        # Pause is the kill switch and must be reachable while the agent works.
+        # In the stacked layout that was a `position: sticky` promise; here it
+        # is structural, so check it on every segment rather than once.
+        pause_ok = []
+        for seg in ("chat", "activity", "sites"):
+            await tap(pQ, f"[data-seg='{seg}']")
+            await pQ.wait_for_timeout(120)
+            pause_ok.append(await pQ.evaluate(IN_VIEW, "#pause_btn") is True)
+        check("PNL11 Pause is on screen from every segment", all(pause_ok), str(pause_ok))
+
+        views = await pQ.evaluate(
+            "() => [...document.querySelectorAll('[data-view]')]"
+            ".filter(v => !v.hidden).map(v => v.dataset.view)")
+        check("PNL12 a segment shows exactly one view", views == ["sites"], str(views))
+        check("PNL13 ...and the pre-grant Allow is there, so a site can be "
+              "allowed WITHOUT waiting to be refused first",
+              await pQ.evaluate(IN_VIEW, "#pre_grant") is True)
+        await pQ.close()
+
+        # CONTROL: the panel opens on Chat, not on whatever was last poked.
+        # Safe as a control because each file:// page gets its own opaque
+        # origin, so pQ's "sites" above cannot leak into here -- measured, not
+        # assumed.
+        pR, _ = await panel("")
+        # PNL14 and PNL15 control EACH OTHER rather than the old layout,
+        # which has no view to default to: without PNL15 a panel hard-wired to
+        # Chat passes PNL14, and without PNL14 one that restores anything
+        # passes PNL15.
+        check("PNL14 the panel opens on Chat — the conversation is "
+              "the product, and the layout has to say so",
+              await attr(pR, "[data-seg='chat']", "aria-selected") == "true"
+              and await pR.locator("#view_chat").is_visible())
+
+        # ...but a reader who chose Activity gets Activity back. A side panel
+        # is reopened dozens of times a day, and a view that resets every time
+        # is a tap every time (keyline layout law 9, product dial).
+        await tap(pR, "[data-seg='activity']")
+        await pR.wait_for_timeout(150)
+        await pR.reload()
+        await pR.wait_for_timeout(450)
+        check("PNL15 the chosen view survives reopening the panel",
+              await attr(pR, "[data-seg='activity']", "aria-selected") == "true",
+              await pR.evaluate("() => { try { return localStorage.getItem('cb_view'); } catch (e) { return 'n/a'; } }"))
+        await pR.close()
+
+        # ---- a non-blocking notice is not a banner -------------------------
+        # Keyline patterns law 22: a banner is for a state that blocks the
+        # whole screen. Trusted input being refused on one tab does not.
+        pB, _ = await panel(BLOCKED)
+        pinned_ids = await pB.evaluate(
+            "() => document.querySelector('.pinned')"
+            " ? [...document.querySelectorAll('.pinned [id]')].map(e => e.id)"
+            " : ['<no pinned band>']")
+        check("PNL16 a non-blocking notice is NOT pinned over the work",
+              "dbg_block" not in pinned_ids, str(pinned_ids))
+        check("PNL17 ...it is marked on the segment that holds it, so it is "
+              "not merely hidden",
+              await pB.locator("#seg_act_dot").is_visible()
+              and "is-warn" in (await attr(pB, "#seg_act_dot", "class") or ""))
+        await tap(pB, "[data-seg='activity']")
+        await pB.wait_for_timeout(150)
+        check("PNL18 ...and one tap puts it on screen in full",
+              await pB.evaluate(IN_VIEW, "#dbg_text") is True)
+        await pB.close()
+
+        # CONTROL: no notice, no mark. Without it "always warn" passes PNL17.
+        pC, _ = await panel("")
+        check("PNL19 CONTROL: nothing blocked, so no mark on Activity",
+              await pC.locator("#seg_act_dot").is_hidden())
+        await pC.close()
+
+        # ---- setup ---------------------------------------------------------
+        # A panel with no token cannot send anything. Opening on a chat box
+        # that silently fails is worse than opening on the one field that
+        # fixes it; `$("settings").open = true` is the line that does it and
+        # the <details> is kept so that line still works.
+        pS = await b.new_page(viewport={"width": 400, "height": 820})
+        await pS.add_init_script(STUB + """
+          (function () { const base = window.chrome.runtime.sendMessage;
+            window.chrome.runtime.sendMessage = async (m) =>
+              (m && m.kind === "get_status")
+                ? { status: { connected: false, last_error: "", since: 0 } }
+                : base(m); })();""")
+        await pS.goto((ROOT / "extension" / "panel.html").as_uri())
+        await pS.wait_for_timeout(400)
+        check("PNL20 with no token the panel opens on Setup, with the token "
+              "field on screen",
+              await pS.evaluate(IN_VIEW, "#token") is True
+              and await pS.locator("#view_chat").is_hidden())
+        await pS.keyboard.press("Escape")
+        await pS.wait_for_timeout(200)
+        check("PNL21 ...Escape closes it and hands the panel back",
+              await pS.locator("#view_chat").is_visible()
+              and await pS.locator("#token").is_hidden())
+        await pS.close()
+
+        # CONTROL: a configured panel does NOT open on Setup. Without this,
+        # "always open Setup" satisfies PNL22 and buries the product.
+        pT, _ = await panel("")
+        check("PNL22 CONTROL: with a token stored, setup is NOT on screen — "
+              "without this, 'always open Setup' satisfies PNL20 and buries "
+              "the product behind its own settings",
+              await pT.locator("#token").is_hidden())
+        await pT.close()
 
         await b.close()
 

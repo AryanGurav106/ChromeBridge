@@ -16,13 +16,46 @@
    panel tells the user nothing leaves their machine, and a webfont request
    on every open would make that sentence false.
 
-   CONTRACT WITH panel.js — it is untouched by the restyle and depends on:
+   LAYOUT — why it is a fixed frame and not a scrolling stack.
+
+   It was seven stacked <details> cards, and the measurement is why that
+   changed: in a 400x820 panel the document ran 1,149-1,707px (1.4-2.1 screens)
+   and the conversation never got more than 34% of it. On the longest chat the
+   ACTIVITY FEED took 26.2% of the page while the 15-message conversation was
+   squeezed into a 340px inner scroller -- a scroll inside a scroll, with the
+   wrong one bounded. The composer sat at y=507..640 of an 820px viewport, so
+   the thing you open the panel to use was at or below the fold.
+
+   Now: one frame, one scroller.
+
+     header            brand, what it is doing right now, status, Pause, gear
+     pinned            ONLY states that block everything: paused, permission
+     segments          Chat | Activity | Sites
+     view              the one scrolling region
+     composer          pinned to the bottom, Chat only
+
+   Three agent side panels were looked at before this was drawn -- Claude in
+   Chrome, Claude Cowork and Gemini in Chrome -- and all three do the same
+   thing: one title bar, the conversation filling the panel as the only
+   scroller, the composer pinned at the bottom, and everything else either
+   inline in the conversation or one line above the composer. Chrome's own
+   Side Panel guidance adds the rule that decides the rest: a side panel is
+   SINGLE-PURPOSE and "shouldn't have unnecessary distractions".
+
+   CONTRACT WITH panel.js — it depends on:
      every element id below, and these classes it sets at runtime:
        .chip.is-ok / .is-bad / .is-wait     .alert / .is-note / .is-hint
        .op.k-read / k-act / k-nav / k-exec  #feed li.is-latest
        .btn-mini.btn-danger (Revoke rows)   .site-meta / .site-origin / .site-when
        .btn-icon.is-done / .is-revealed     body.is-paused
-       #chat_log li.is-user / .is-assistant / .is-tool / .is-error
+       #chat_log li.is-user / .is-assistant / .is-tool / .is-tool_error / .is-error
+     plus, new with this layout:
+       [data-view] on each view and [data-seg] on each segment (setView pairs
+         them, and aria-selected is what the style keys on)
+       .dot9.is-warn / .is-live on the segment marks (renderSegs)
+       #now_idle / #now_live, swapped by paintAction
+       #settings being a <details>, so `$("settings").open = true` still
+         opens setup when no token is stored
    Rename one of those and the panel silently stops reflecting state.
 --------------------------------------------------------------------------- */
 @font-face {
@@ -105,6 +138,12 @@
   --r-md: 9px;
   --r-lg: 16px;
 
+  /* The only token this layout adds: the gutter, which was a hardcoded 12px in
+     six places. The frame's heights are NOT tokens — every band is an `auto`
+     flex child and the view takes what is left, so there is no number for a
+     later edit to leave stale. */
+  --pad:     12px;
+
   --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
   --ease: cubic-bezier(.3, .7, .4, 1);
@@ -120,10 +159,14 @@
    reintroduce it. */
 [hidden] { display: none !important; }
 
+/* THE FRAME. The panel is a fixed-height column and the VIEW is the only thing
+   that scrolls; nothing outside it can push the composer off screen, which is
+   the defect the stacked layout had. */
 html, body {
   margin: 0;
   padding: 0;
-  min-height: 100%;
+  height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -133,6 +176,8 @@ html, body {
   -webkit-font-smoothing: antialiased;
   text-wrap: pretty;
 }
+body { display: flex; flex-direction: column; }
+
 /* A warm wash behind the header, the site's backdrop glow scaled to a panel.
    It turns amber with the whole panel when paused. */
 body::before {
@@ -173,7 +218,10 @@ code {
   padding: 0 4px;
 }
 
-.wrap { position: relative; z-index: 1; max-width: 520px; margin: 0 auto; padding: 0 12px 24px; }
+/* The panel can be dragged wider than a phone; centre the column rather than
+   letting a conversation run to 900px of measure. */
+.wrap { position: relative; z-index: 1; max-width: 560px; margin: 0 auto;
+        width: 100%; padding: 0 var(--pad); }
 
 svg.i {
   width: 15px; height: 15px; flex: none; display: block;
@@ -182,34 +230,35 @@ svg.i {
 }
 
 /* ---------- header -------------------------------------------------------
-   Sticky, so the Pause switch is reachable from anywhere in the scroll. That
-   is a safety property, not a layout preference: a kill switch you have to
-   scroll back up to find is not one.
+   A flex child of the frame rather than a sticky block, so the Pause switch
+   is reachable from anywhere BY CONSTRUCTION rather than by `position`. That
+   is a safety property: a kill switch you have to scroll back up to find is
+   not one, and now there is no scroll to come back from.
 ------------------------------------------------------------------------- */
 .top {
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: 10;
   background: rgba(10, 10, 11, .72);
   backdrop-filter: blur(20px) saturate(140%);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   border-bottom: 1px solid var(--line);
 }
-.top .wrap { padding: 12px 12px; }
-.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.top .wrap { padding: 9px var(--pad); }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 
 .mark {
   position: relative;
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px; height: 36px;
-  border-radius: 11px;
+  width: 32px; height: 32px;
+  border-radius: 10px;
   background: var(--tile-bg);
   border: 1px solid transparent;
   box-shadow: 0 10px 22px -12px rgba(0,0,0,.9);
 }
-.mark svg { width: 24px; height: 24px; display: block; }
+.mark svg { width: 21px; height: 21px; display: block; }
 /* The site's "live" ping on the mark. Driven purely by the status chip's own
    class, so panel.js needs no new hook: connected <=> #status.is-ok. */
 .mark .ping {
@@ -225,49 +274,75 @@ svg.i {
 body:has(#status.is-ok) .mark .ping { display: block; }
 body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { background: var(--warn); }
 
-.brand-text { min-width: 0; display: grid; gap: 1px; }
+.brand-text { min-width: 0; flex: 1; display: grid; gap: 0; }
 .brand h1 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -.02em;
-  line-height: 1.2;
+  line-height: 1.25;
 }
+/* The second line of the header is the one fact a side panel must always
+   answer: what is it doing RIGHT NOW. Idle shows what the product is; acting
+   shows the op and its age. Both are one line, so the header never resizes. */
 .brand p {
   margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-family: var(--mono);
   font-size: 10.5px;
   color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
 }
+.brand p > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* inline-flex, not the inline default: a 6px round dot on an inline box
+   collapses to nothing, which is how the live dot went missing from the one
+   line that exists to say something is live. */
+#now_live { display: inline-flex; align-items: center; gap: 6px; }
+#now_live > * { flex: none; }
+#now_live #last_op { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- pause switch (safety) ---------------------------------------
-   ON (knob right, amber) means PAUSED — the visible word next to it says
-   which, because a switch whose "on" is a negative reads ambiguously alone.
+   ON (knob right, amber) means PAUSED. The word is dropped at panel width to
+   keep the header one row; the switch keeps its aria-label and its title, and
+   the PAUSED BANNER below says the word in full whenever it is on — so the
+   state is never carried by the switch's position alone.
 ------------------------------------------------------------------------- */
 .switch {
-  margin-left: auto;
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 32px;
-  padding: 0 5px 0 11px;
+  gap: 8px;
+  height: 28px;
+  padding: 0 4px 0 9px;
   border-radius: 999px;
   border: 1px solid var(--line-2);
   background: var(--fill);
   color: var(--text-hi);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background .15s ease, border-color .15s ease, color .15s ease;
 }
 .switch:hover { background: var(--fill-2); border-color: var(--line-3); }
 .switch:active { transform: scale(.98); }
-#pause_label { display: inline-flex; align-items: center; gap: 7px; }
+/* THE WORD IS SHOWN ONLY WHILE PAUSED. The original note here is right — "a
+   switch whose ON is a negative reads ambiguously alone" — but that ambiguity
+   only costs anything in the state that refuses every read and every action,
+   and the header has three other things to fit at 400px. Paused: the word, an
+   amber dot, an amber switch, and the pinned banner underneath. Active: the
+   switch, beside a status chip already carrying a green dot. */
+#pause_label {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+#pause_btn[aria-checked="true"] #pause_label {
+  position: static; width: auto; height: auto; clip: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+}
 #pause_label::before {
   content: "";
   width: 6px; height: 6px; border-radius: 50%;
@@ -276,14 +351,14 @@ body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { backgrou
 }
 .switch .track {
   position: relative;
-  width: 34px; height: 20px; flex: none;
+  width: 30px; height: 18px; flex: none;
   border-radius: 999px;
   background: rgba(255,255,255,.12);
   transition: background .2s ease;
 }
 .switch .knob {
   position: absolute; top: 3px; left: 3px;
-  width: 14px; height: 14px;
+  width: 12px; height: 12px;
   border-radius: 50%;
   background: #FFFFFF;
   box-shadow: 0 1px 3px rgba(0,0,0,.4);
@@ -292,8 +367,7 @@ body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { backgrou
 /* SCOPED TO #pause_btn, not to .switch. These rules say "checked means WARNING",
    which is true of the pause switch and of nothing else: the settings switch
    below uses checked to mean ON, and inheriting amber here would have told the
-   user that having the overlay enabled is a caution state. The two `#pause_label`
-   rules were pause-specific already. */
+   user that having the overlay enabled is a caution state. */
 #pause_btn[aria-checked="true"] {
   background: var(--warn-tint);
   border-color: var(--warn-line);
@@ -301,7 +375,7 @@ body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { backgrou
 }
 #pause_btn[aria-checked="true"] #pause_label::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-tint); animation: pulse 1.6s ease-in-out infinite; }
 #pause_btn[aria-checked="true"] .track { background: var(--warn); }
-#pause_btn[aria-checked="true"] .knob { transform: translateX(14px); background: #1A1408; box-shadow: none; }
+#pause_btn[aria-checked="true"] .knob { transform: translateX(12px); background: #1A1408; box-shadow: none; }
 
 /* ---------- a settings row that carries a switch ------------------------- */
 .opt {
@@ -312,20 +386,19 @@ body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { backgrou
 .opt-text { min-width: 0; }
 .opt-text label { display: block; margin: 0 0 3px; color: var(--text); font-size: 12.5px; font-weight: 500; }
 .opt-text p { margin: 0; color: var(--text-3); font-size: 11.5px; line-height: 1.45; }
-.switch.sm { height: 24px; padding: 0 3px; gap: 0; margin-top: 1px; }
+.switch.sm { height: 24px; padding: 0 3px; gap: 0; margin-top: 1px; width: 38px; }
 .switch.sm .knob {
   position: relative; top: 0; left: 0;
   width: 14px; height: 14px; margin: 0 2px;
   transition: transform .2s var(--ease), background .2s ease;
 }
-.switch.sm { width: 38px; }
 .switch.sm[aria-checked="true"] {
   background: var(--acc-tint); border-color: var(--acc-line);
 }
 .switch.sm[aria-checked="true"] .knob { transform: translateX(14px); background: var(--acc); box-shadow: 0 0 0 3px var(--acc-tint); }
 .switch.sm[aria-checked="false"] .knob { background: var(--text-3); box-shadow: none; }
 
-/* ---------- the live dot on "Acting on" ---------------------------------- */
+/* ---------- the live dot ------------------------------------------------- */
 /* An animation in the PANEL is free: this is a document the user has open and
    is looking at. The same animation ON THE PAGE is impossible — the agent's tab
    is hidden by design and delivers zero frames. The asymmetry is deliberate and
@@ -338,50 +411,103 @@ body.is-paused .mark .ping::before, body.is-paused .mark .ping::after { backgrou
 }
 @media (prefers-reduced-motion: reduce) { .livedot { animation: none; } }
 
-/* ---------- cards -------------------------------------------------------- */
-main.wrap { padding-top: 12px; display: grid; gap: 10px; }
+/* ---------- pinned region ------------------------------------------------
+   ONLY states that block the whole panel live here: paused, and a permission
+   the gate has refused. Keyline patterns law 22 is the rule — "a banner is
+   reserved for a state that blocks the whole screen ... banners stacked for
+   every notice push the work down and teach the reader to ignore the one that
+   matters." The trusted-input notice is NOT blocking and is therefore inline
+   in Activity, not here.
 
-.card {
-  background: var(--card-bg);
-  border: 1px solid transparent;
-  border-radius: var(--r-lg);
-  box-shadow: var(--card-shadow);
-  overflow: hidden;
-  animation: fade .4s ease both;
-}
-main > :nth-child(2) { animation-delay: .03s; }
-main > :nth-child(3) { animation-delay: .06s; }
-main > :nth-child(4) { animation-delay: .09s; }
-main > :nth-child(5) { animation-delay: .12s; }
-main > :nth-child(6) { animation-delay: .15s; }
-main > :nth-child(7) { animation-delay: .18s; }
-main > :nth-child(8) { animation-delay: .21s; }
-main > :nth-child(9) { animation-delay: .24s; }
+   Pinned rather than first-in-the-scroll because there is no scroll to be
+   first in any more, and because a refused permission must be visible from
+   whichever segment the reader is on.
+------------------------------------------------------------------------- */
+.pinned { flex: none; position: relative; z-index: 9; }
+.pinned .wrap { padding-top: 10px; display: grid; gap: 8px; }
+.pinned:not(:has(> .wrap > *:not([hidden]))) { display: none; }
 
-/* A card's title row — the site's "Platform support" header, compacted. */
-.head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 42px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-}
-.head .label {
-  flex: 1;
+/* ---------- segments -----------------------------------------------------
+   Three, because they are three different questions a reader has — what did
+   it say, what is it doing, what may it touch — and because SITES is a
+   consent surface. Burying consent behind the gear would make granting two
+   taps and would hide the pre-grant row entirely; a segment keeps it at one.
+------------------------------------------------------------------------- */
+.segs { flex: none; position: relative; z-index: 8; border-bottom: 1px solid var(--line); }
+.segs .wrap { display: flex; gap: 2px; padding-top: 5px; }
+.seg {
+  flex: 1 1 0;
   min-width: 0;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0;
+  justify-content: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -.01em;
-  color: var(--text);
+  cursor: pointer;
+  position: relative;
+  transition: color .15s ease, background .15s ease;
 }
-.body { padding: 13px 14px 14px; }
+.seg:hover { color: var(--text-hi); background: rgba(255,255,255,.03); }
+.seg[aria-selected="true"] { color: var(--text); }
+/* The selected marker is a rule on the shared boundary, not a filled pill:
+   at 400px three pills eat the row and read as three buttons rather than one
+   choice. */
+.seg[aria-selected="true"]::after {
+  content: "";
+  position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--acc);
+}
+.seg .dot9 {
+  width: 6px; height: 6px; border-radius: 50%; flex: none;
+  background: var(--acc); box-shadow: 0 0 0 3px var(--acc-tint);
+}
+.seg .dot9.is-warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-tint); }
+.seg .dot9.is-live { animation: pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .seg .dot9.is-live { animation: none; } }
+/* The grant count rides the shared .count chip rather than a segment-local
+   one: it is the same object as the counts elsewhere, and a second spelling
+   is what drifts. */
+.seg .count { height: 17px; font-size: 10px; min-width: 17px; padding: 0 5px; }
+
+/* ---------- the one scrolling region ------------------------------------- */
+.view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.scroll > .wrap { padding-top: 12px; padding-bottom: 14px; }
+/* A conversation grows UPWARD from the composer. Top-aligned, a three-message
+   chat left ~300px of dead canvas between the last line and the box you type
+   in, and the eye had to travel back up to find where the thread ended. */
+#chat_scroll > .wrap {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* A section inside a view. No card, no header bar, no caret: one small label
+   and the content under it. Seven card chromes was most of what read as
+   clutter. */
+.sec { margin-top: 18px; }
+.sec:first-child { margin-top: 0; }
+.sec-h {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 9px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.sec-h .sp { flex: 1; }
 
 .count {
   font-family: var(--mono);
@@ -390,7 +516,7 @@ main > :nth-child(9) { animation-delay: .24s; }
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   min-width: 20px;
-  height: 20px;
+  height: 19px;
   padding: 0 6px;
   display: inline-grid;
   place-items: center;
@@ -403,12 +529,12 @@ main > :nth-child(9) { animation-delay: .24s; }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 24px;
-  padding: 0 10px 0 9px;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px 0 8px;
   border-radius: 999px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   border: 1px solid var(--line-2);
   background: var(--fill);
@@ -431,7 +557,7 @@ main > :nth-child(9) { animation-delay: .24s; }
 }
 .chip.is-wait .dot { animation: pulse 1.1s ease-in-out infinite; }
 
-/* ---------- connection card ---------------------------------------------- */
+/* ---------- connection (inside the setup sheet) -------------------------- */
 .conn-head { margin-bottom: 11px; }
 .conn-state { font-size: 16px; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; }
 .conn-sub {
@@ -539,7 +665,7 @@ input:focus-visible { outline: none; }
 .btn-icon.is-revealed #eye_icon .slash { display: block; }
 
 .btn-mini {
-  height: 26px;
+  height: 24px;
   font-size: 11.5px;
   font-weight: 500;
   padding: 0 9px;
@@ -571,9 +697,9 @@ input:focus-visible { outline: none; }
 .banner {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 12px 12px 12px 13px;
-  border-radius: var(--r-lg);
+  gap: 10px;
+  padding: 9px 10px 9px 11px;
+  border-radius: 12px;
   background:
     linear-gradient(180deg, rgba(229,181,103,.10), rgba(229,181,103,.05)) padding-box,
     linear-gradient(180deg, rgba(229,181,103,.45), rgba(229,181,103,.12)) border-box;
@@ -583,41 +709,59 @@ input:focus-visible { outline: none; }
 }
 .banner .glyph {
   flex: none;
-  width: 30px; height: 30px;
+  width: 26px; height: 26px;
   display: grid; place-items: center;
-  border-radius: 9px;
+  border-radius: 8px;
   background: rgba(229,181,103,.14);
   border: 1px solid rgba(229,181,103,.22);
 }
-.banner .glyph svg { width: 13px; height: 13px; }
+.banner .glyph svg { width: 12px; height: 12px; }
 .banner-body { flex: 1; min-width: 0; }
-.banner-title { font-size: 13px; font-weight: 600; letter-spacing: -.01em; color: #F3D9AB; }
-.banner-sub { font-size: 11.5px; line-height: 1.45; margin-top: 1px; color: rgba(229,181,103,.82); }
-.banner button { flex: none; }
+.banner-title { font-size: 12.5px; font-weight: 600; letter-spacing: -.01em; color: #F3D9AB; }
+.banner-sub { font-size: 11px; line-height: 1.4; margin-top: 1px; color: rgba(229,181,103,.82); }
+.banner button { flex: none; height: 28px; }
 
 /* ---------- permission request -------------------------------------------
-   The one card that asks for a decision. It carries the accent the site gives
-   Claude's own cursor, so "Claude wants something" reads the same in both.
+   The one card that asks for a decision, and the only reason the pinned
+   region exists. It carries the accent the site gives Claude's own cursor,
+   so "Claude wants something" reads the same in both.
+
+   Compacted from 222px to fit pinned above a conversation: the origin keeps
+   its own full-width line (an ellipsis would hide the END of the host, which
+   is the part that decides what is being granted), the explanation is one
+   line, and the two buttons share a row.
 ------------------------------------------------------------------------- */
 .card.is-attn {
+  border-radius: 12px;
+  overflow: hidden;
   background:
     linear-gradient(180deg, #1A1311, var(--surf-b) 70%) padding-box,
     linear-gradient(180deg, rgba(255,107,53,.6), rgba(255,107,53,.14) 60%, rgba(255,255,255,.06)) border-box;
+  border: 1px solid transparent;
   box-shadow: 0 0 0 4px rgba(255,107,53,.06), var(--card-shadow);
+  animation: fade .3s ease both;
 }
-.card.is-attn .head { color: var(--acc); border-bottom-color: rgba(255,107,53,.12); }
+.perm-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 11px 0;
+  color: var(--acc);
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+}
+.perm-head .sp { flex: 1; }
 .claude-tag {
   display: inline-flex;
   align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 6px;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: 5px;
   background: var(--acc);
   color: #170A04;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0;
+  text-transform: none;
 }
+.perm-body { padding: 8px 11px 11px; }
 .perm-origin {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -625,14 +769,14 @@ input:focus-visible { outline: none; }
   color: var(--text);
   background: var(--well);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
-  padding: 9px 11px;
+  border-radius: 9px;
+  padding: 7px 10px;
   word-break: break-all;
 }
-.perm-why { margin: 10px 0 12px; font-size: 12px; line-height: 1.55; color: var(--text-2); }
-.perm-actions { display: flex; gap: 8px; }
-.perm-actions .btn-primary { flex: 1; height: 34px; }
-.perm-actions button:not(.btn-primary) { height: 34px; }
+.perm-why { margin: 8px 0 10px; font-size: 11.5px; line-height: 1.45; color: var(--text-2); }
+.perm-actions { display: flex; gap: 7px; }
+.perm-actions .btn-primary { flex: 1; height: 32px; }
+.perm-actions button:not(.btn-primary) { height: 32px; }
 
 /* ---------- allowed sites ------------------------------------------------ */
 .sites { list-style: none; margin: 0; padding: 0; }
@@ -677,7 +821,7 @@ input:focus-visible { outline: none; }
    because those decisions have already been made. */
 .site-row .site-origin { white-space: normal; overflow-wrap: anywhere; }
 .pregrant {
-  margin: -2px -4px 12px;
+  margin: 0 0 14px;
   padding: 10px;
   border-radius: 12px;
   background: var(--well);
@@ -708,7 +852,7 @@ input:focus-visible { outline: none; }
 /* ---------- active tab --------------------------------------------------- */
 .tab-row { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .favicon {
-  width: 34px; height: 34px; flex: none;
+  width: 32px; height: 32px; flex: none;
   border-radius: 10px;
   background: var(--tile-bg);
   border: 1px solid transparent;
@@ -756,6 +900,13 @@ input:focus-visible { outline: none; }
 .op.k-act  { background: rgba(255,107,53,.10);  border-color: rgba(255,107,53,.20);  color: #FFA584; }
 .op.k-nav  { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.10); color: var(--text); }
 .op.k-exec { background: rgba(229,181,103,.10); border-color: rgba(229,181,103,.20); color: #F1D3A2; }
+/* In the header the op is a word in a mono line, not a chip: a chip there
+   would be a second pill beside the status chip and read as a second state. */
+.brand .op { background: none; border: 0; padding: 0; }
+.brand .op.k-read { color: #A9C2FF; }
+.brand .op.k-act  { color: #FFA584; }
+.brand .op.k-exec { color: #F1D3A2; }
+.brand .op.k-nav  { color: var(--text-hi); }
 
 /* ---------- activity feed ------------------------------------------------
    Styled as the site's step log: past steps ticked off in grey, the newest one
@@ -767,8 +918,8 @@ input:focus-visible { outline: none; }
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 32px;
-  padding: 4px 8px 4px 28px;
+  min-height: 30px;
+  padding: 3px 8px 3px 28px;
   border-radius: 8px;
   min-width: 0;
   animation: rise .28s var(--ease) both;
@@ -831,53 +982,64 @@ input:focus-visible { outline: none; }
 .empty .tile svg { width: 14px; height: 14px; }
 .empty strong { display: block; color: var(--text-hi); font-weight: 500; font-size: 12px; }
 
-/* ---------- folding cards -----------------------------------------------
-   Every card is a <details>; its summary IS the card's header row. The open
-   and close are animated where Chrome supports animating to `auto`
-   (::details-content + interpolate-size); elsewhere they simply snap.
+/* ---------- setup sheet --------------------------------------------------
+   Everything that is configuration rather than work: the connection's detail,
+   the token, host and port, and the on-page overlay switch. Keyline patterns
+   law 8 — "few choices up front; the rest one step away".
+
+   #settings is a CONTENT-FREE <details> whose summary is the gear, and the
+   sheet is a separate flex band further down the document. Two reasons, and
+   the second is measured:
+
+     1. panel.js has one line, `$("settings").open = true`, that opens setup
+        when no token is stored — the line that makes a first run a setup
+        screen rather than a chat box that silently cannot send. A <details>
+        keeps that line working with no JS change.
+     2. The sheet CANNOT live inside the header. `.top` carries
+        `backdrop-filter`, which makes it the containing block for any
+        `position: fixed` descendant — so a sheet pinned `top: 53px; bottom: 0`
+        inside it measured 400x0 and rendered nothing at all. As a flex band it
+        needs no fixed positioning and no header-height constant to go stale.
+
+   It carries NO data-fold, so the state is never remembered: an open sheet
+   replaces the conversation, and restoring it on the next open would hide the
+   product behind its settings.
 ------------------------------------------------------------------------- */
-:root { interpolate-size: allow-keywords; }
-details.fold > summary {
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-  transition: background .15s ease, border-color .25s ease;
+#settings { flex: none; display: contents; }
+#settings > summary { list-style: none; cursor: pointer; }
+#settings > summary::-webkit-details-marker { display: none; }
+#settings[open] > summary { background: var(--fill-2); color: var(--text); }
+.sheet {
+  display: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  z-index: 6;
+  background: var(--bg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: sheet-in .22s var(--ease) both;
 }
-details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary:hover { background: rgba(255,255,255,.02); }
-details.fold:not([open]) > summary { border-bottom-color: transparent; }
-details.fold::details-content {
-  block-size: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: block-size .28s var(--ease), opacity .2s ease, content-visibility .28s allow-discrete;
+/* Setup REPLACES the work rather than floating over it: at 400px a sheet with
+   the panel showing through at the edges is just a smaller panel. The pinned
+   band stays, because a refused permission still blocks everything. */
+body:has(#settings[open]) .sheet { display: block; }
+body:has(#settings[open]) .segs,
+body:has(#settings[open]) .view { display: none !important; }
+.sheet::before {
+  content: "";
+  position: absolute; inset: 0 0 auto 0; height: 200px;
+  background: radial-gradient(70% 60% at 100% 0%, rgba(255,107,53,.07), transparent 70%);
+  pointer-events: none;
 }
-details.fold[open]::details-content { block-size: auto; opacity: 1; }
-
-.caret { flex: none; color: var(--text-3); line-height: 0; transition: transform .25s var(--ease), color .15s ease; }
-.caret svg { width: 14px; height: 14px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-details[open] > summary .caret { transform: rotate(90deg); }
-summary:hover .caret { color: var(--text-2); }
-
-/* What a closed card still says. */
-/* The one-line answer to "which of these two boxes do I want?". Ask and Steer
-   are adjacent and both take typed text, and until now the difference lived in
-   each card's FOOTER -- invisible while Steer is collapsed, which is its
-   default. The header says what the card is FOR; the footer still says how it
-   works. Muted, because it is a label and not content. */
-.card-hint { font-size: 10.5px; color: var(--text-3); font-weight: 400;
-             white-space: nowrap; margin-left: 7px; }
-.sum-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: none; max-width: 55%; }
-.sum-meta .when { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-details:has(#tab_live[hidden]) #tab_meta { display: none; }
-.head .chip { height: 22px; padding: 0 9px 0 8px; font-size: 10.5px; }
-
-details.is-warn > summary { color: var(--warn); }
-details.is-warn {
-  background:
-    linear-gradient(180deg, #17140F, var(--surf-b) 70%) padding-box,
-    linear-gradient(180deg, rgba(229,181,103,.42), rgba(229,181,103,.1) 60%, rgba(255,255,255,.06)) border-box;
+.sheet > .wrap { padding-top: 14px; padding-bottom: 20px; position: relative; }
+.sheet-h {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 14px;
+  font-size: 14px; font-weight: 600; letter-spacing: -.02em;
 }
+.sheet-h .sp { flex: 1; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 .field { margin-bottom: 12px; }
 .field:last-of-type { margin-bottom: 14px; }
@@ -907,10 +1069,14 @@ input:hover { border-color: var(--line-3); }
 input:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 3px rgba(255,255,255,.06); }
 input[type="number"]::-webkit-inner-spin-button { opacity: .35; }
 
-/* steering note composer ------------------------------------------------- */
+/* ---------- composers ----------------------------------------------------
+   The Ask composer is PINNED to the bottom of the frame; the Steer composer
+   sits in the Activity view, where its own rationale puts it ("you read what
+   the agent just did, then say something about it").
+------------------------------------------------------------------------- */
 textarea {
   width: 100%;
-  min-height: 62px;
+  min-height: 58px;
   resize: vertical;
   font-family: var(--font);
   font-size: 12.5px;
@@ -926,12 +1092,32 @@ textarea::placeholder { color: var(--text-3); }
 textarea:hover { border-color: var(--line-3); }
 textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 3px rgba(255,255,255,.06); }
 
+.dock {
+  flex: none;
+  position: relative;
+  z-index: 7;
+  border-top: 1px solid var(--line);
+  background: rgba(10, 10, 11, .78);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+.dock .wrap { padding-top: 10px; padding-bottom: 10px; }
+.dock textarea { min-height: 50px; }
+
 .steer-foot {
   display: flex; align-items: center; gap: 8px;
   margin-top: 8px;
 }
-.steer-foot .btn-primary { flex: 0 0 auto; height: 32px; padding: 0 13px; }
-.steer-when { font-size: 11px; color: var(--text-3); line-height: 1.35; }
+.steer-foot .btn-primary { flex: 0 0 auto; height: 30px; padding: 0 14px; }
+.steer-when { font-size: 10.5px; color: var(--text-3); line-height: 1.35; min-width: 0; }
+/* One line, clipped, with the whole sentence on `title`. The dock is a fixed
+   band: a status line that wraps to three rows pushes the composer up and
+   changes the panel's height every time the text changes. */
+.dock .steer-when {
+  flex: 1 1 auto;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dock #chat_spend { flex: none; color: var(--text-2); }
 
 .steer-list { list-style: none; margin: 12px 0 0; padding: 0; }
 .steer-list li {
@@ -949,47 +1135,52 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
 .steer-state.is-done { color: var(--ok); border-color: var(--ok-line); }
 
 /* chat ------------------------------------------------------------------- */
-/* Same tokens as everything else -- no new colours, no new radii. A chat turn
-   is a steer note that got an answer, so it reuses the composer wholesale and
-   adds only what a two-way conversation needs: a side, and a "thinking" line. */
-/* Pushed to the right of "Working…" so the line reads as one statement with
-   one affordance. Quiet, not primary: stopping is ordinary, not the main act. */
+/* Same tokens as everything else -- no new colours, no new radii.
+
+   THE LOG IS THE VIEW'S SCROLLER and no longer has a max-height of its own:
+   the 340px cap is what made a 15-message conversation a four-message window
+   inside a 1,707px page. One scroller, and it is this one. */
 .chat-stop { margin-left: auto; }
-.chat-log { list-style: none; margin: 0 0 10px; padding: 0; display: flex;
-            flex-direction: column; gap: 7px; max-height: 340px; overflow-y: auto; }
-.chat-log li { font-size: 12.5px; line-height: 1.5; word-break: break-word;
-               white-space: pre-wrap; padding: 7px 10px; border-radius: var(--r-md);
-               border: 1px solid var(--line-2); max-width: 94%; }
-/* The user's own words sit right and warm; the agent's sit left and neutral.
-   Side alone carries it -- an avatar column would cost width the panel has
-   nothing to spare of. */
-.chat-log li.is-user { align-self: flex-end; background: var(--acc-tint);
-                       border-color: var(--acc-line); color: var(--text); }
-.chat-log li.is-assistant { align-self: flex-start; background: var(--fill);
-                            color: var(--text); }
+.chat-log { list-style: none; margin: 0; padding: 0; display: flex;
+            flex-direction: column; gap: 10px; }
+.chat-log li { font-size: 12.5px; line-height: 1.55; word-break: break-word;
+               white-space: pre-wrap; max-width: 100%; }
+/* The user's own words sit right and warm; the agent's run FULL WIDTH WITH NO
+   FILL, because the agent's output is the content -- a bordered bubble around
+   a long answer in a 400px panel wastes measure on both sides and frames the
+   thing the reader came for as an aside. (Keyline patterns law 5; it is also
+   what Claude in Chrome, Claude Cowork and Gemini in Chrome all do.) */
+.chat-log li.is-user { align-self: flex-end; max-width: 92%;
+                       background: var(--acc-tint);
+                       border: 1px solid var(--acc-line); color: var(--text);
+                       padding: 7px 10px; border-radius: var(--r-md); }
+.chat-log li.is-assistant { align-self: stretch; color: var(--text); }
+/* A tool line is not speech, so it does not get a bubble: it is the same
+   monospace, same muted grey as the Activity feed's op chips, because it is
+   the same fact in a different place. */
+.chat-log li.is-tool { align-self: stretch; font-family: var(--mono);
+                       font-size: 10.5px; letter-spacing: .02em;
+                       color: var(--text-3); margin: -3px 0; }
 /* A tool that FAILED. Dimmer than an error message and aligned with the other
    tool lines, because it is the same kind of fact -- what the agent did -- and
    not the agent speaking. Warn rather than bad: the turn may still recover. */
+.chat-log li.is-tool_error { align-self: stretch; background: transparent;
+                             border: 1px solid var(--warn-line);
+                             border-radius: var(--r-md); padding: 6px 9px;
+                             color: var(--warn); font-family: var(--mono);
+                             font-size: 11px; }
+.chat-log li.is-error { align-self: stretch; background: var(--bad-tint);
+                        border: 1px solid var(--bad-line); color: var(--bad);
+                        border-radius: var(--r-md); padding: 7px 10px; }
 /* A block, so it sits under the message rather than reflowing it, and muted
    enough to read as metadata rather than as something the agent said. */
 .chat-when { display: block; margin-top: 3px; font-size: 10px; color: var(--text-3);
              font-variant-numeric: tabular-nums; }
-.chat-log li.is-tool_error { align-self: flex-start; background: transparent;
-                             border-color: var(--warn-line, var(--line-2));
-                             color: var(--warn); font-family: var(--mono);
-                             font-size: 11px; }
-.chat-log li.is-error { align-self: flex-start; background: var(--bad-tint);
-                        border-color: var(--bad-line); color: var(--bad); }
-/* A tool line is not speech, so it does not get a bubble: it is the same
-   monospace, same muted grey as the Activity feed's op chips, because it is
-   the same fact in a different place. */
-.chat-log li.is-tool { align-self: flex-start; background: none; border: none;
-                       padding: 1px 2px; font-family: var(--mono); font-size: 10.5px;
-                       letter-spacing: .02em; color: var(--text-3); }
-.chat-empty { font-size: 12px; color: var(--text-3); line-height: 1.45;
-              padding: 2px 0 8px; }
+.chat-empty { font-size: 12.5px; color: var(--text-2); line-height: 1.55; }
+.chat-empty b { display: block; color: var(--text); font-size: 13.5px;
+                font-weight: 600; letter-spacing: -.01em; margin-bottom: 5px; }
 .chat-busy { display: flex; align-items: center; gap: 7px; font-size: 11.5px;
-             color: var(--text-2); padding: 2px 2px 8px; }
+             color: var(--text-2); margin-top: 10px; }
 .chat-busy .dot { width: 6px; height: 6px; border-radius: 50%;
                   background: var(--acc); animation: chat-pulse 1.4s var(--ease) infinite; }
 @keyframes chat-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
@@ -1008,11 +1199,12 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
 .foot {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  padding: 6px 4px 0;
+  gap: 2px 10px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-3);
 }
 
@@ -1028,8 +1220,7 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
 @keyframes rise  { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 340px) {
-  .switch { padding-left: 9px; gap: 7px; }
-  .brand p { display: none; }
+  .seg { font-size: 12px; gap: 4px; }
   .kv .k { width: 62px; }
 }
 
@@ -1040,6 +1231,7 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
 </head>
 <body>
 
+<!-- ===================== header ===================================== -->
 <header class="top">
   <div class="wrap">
     <div class="brand">
@@ -1054,300 +1246,78 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
       </span>
       <div class="brand-text">
         <h1>ChromeBridge</h1>
-        <p>extension · local bridge</p>
+        <!-- WHAT IT IS DOING RIGHT NOW, on every segment. Idle shows what the
+             product is; acting shows the op and its age. #now_idle and #now_live
+             are swapped by paintAction(). -->
+        <p>
+          <span id="now_idle">extension · local bridge</span>
+          <span id="now_live" hidden>
+            <span class="livedot" id="live_dot" hidden aria-hidden="true"></span>
+            <span class="op" id="last_op">—</span>
+            <span id="last_ts">—</span>
+          </span>
+        </p>
       </div>
+
+      <span class="chip is-bad" id="status" role="status" aria-live="polite">
+        <span class="dot"></span><span id="status_text">offline</span>
+      </span>
+
       <button class="switch" id="pause_btn" role="switch" aria-checked="false"
               title="Pause ChromeBridge" aria-label="Pause ChromeBridge">
-        <span id="pause_label">Active</span>
+        <span id="pause_label" class="sr-only">Active</span>
         <span class="track"><span class="knob"></span></span>
       </button>
+
+      <!-- Setup. A content-free <details> so panel.js's
+           `$("settings").open = true` still turns a first run into a setup
+           screen; the sheet it governs is a flex band below, not a child —
+           see the .sheet comment for the measurement that forced that. -->
+      <details id="settings">
+        <summary class="btn-icon" id="settings_btn" title="Setup" aria-label="Setup">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/>
+            <path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>
+          </svg>
+        </summary>
+      </details>
     </div>
   </div>
 </header>
 
-<main class="wrap">
-
-  <!-- paused ---------------------------------------------------------------
-       Shown only while bridge_paused is true. Deliberately the first thing in
-       the scroll: while this is up, every read and every action is refused.
-  ------------------------------------------------------------------------ -->
-  <div class="banner" id="paused_banner" role="status" hidden>
-    <span class="glyph" aria-hidden="true">
-      <svg viewBox="0 0 16 16" fill="currentColor">
-        <rect x="4" y="3" width="3" height="10" rx="1"/><rect x="9" y="3" width="3" height="10" rx="1"/>
-      </svg>
-    </span>
-    <div class="banner-body">
-      <div class="banner-title">Paused</div>
-      <div class="banner-sub">Every read and action is refused until you resume.</div>
+<!-- ===================== setup sheet ================================= -->
+<div class="sheet" id="setup_sheet">
+  <div class="wrap">
+    <div class="sheet-h">
+      <span>Setup</span><span class="sp"></span>
+      <button class="btn-mini" id="settings_close">Done</button>
     </div>
-    <button class="btn-warn" id="resume_btn">Resume</button>
-  </div>
 
-  <!-- permission request ---------------------------------------------------
-       The first-run interaction: Claude tried to act on a site, the gate
-       refused it and recorded the origin. One click grants it.
-  ------------------------------------------------------------------------ -->
-  <section class="card is-attn" id="perm_req" aria-labelledby="perm-h" hidden>
-    <div class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
-        <path d="M12 8v4"/><path d="M12 16h.01"/>
-      </svg>
-      <div class="label" id="perm-h"><span>Permission requested</span><span class="claude-tag">Claude</span></div>
+    <div class="conn-head">
+      <div class="conn-state" id="conn_state">Disconnected</div>
+      <div class="conn-sub" id="conn_sub">Not linked to the bridge</div>
     </div>
-    <div class="body">
-      <div class="perm-origin" id="perm_origin">—</div>
-      <p class="perm-why" id="perm_why">—</p>
-      <div class="perm-actions">
-        <button class="btn-primary" id="perm_allow">Allow this site</button>
-        <button id="perm_dismiss">Not now</button>
+    <div class="kv">
+      <div>
+        <span class="k">endpoint</span>
+        <span class="v"><code id="endpoint">ws://127.0.0.1:8765</code></span>
+        <button class="btn-icon" id="copy_endpoint" title="Copy endpoint" aria-label="Copy endpoint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+               stroke-linecap="round" stroke-linejoin="round" id="copy_icon">
+            <rect width="14" height="14" x="8" y="8" rx="2"/>
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+          </svg>
+        </button>
       </div>
     </div>
-  </section>
-
-  <!-- connection ----------------------------------------------------------
-       Every card below is a <details>. Its summary carries the one fact you
-       need with the card CLOSED (status, last op, count), so collapsing a card
-       hides detail, never state. Open/closed is remembered per card (panel.js).
-  ------------------------------------------------------------------------ -->
-  <details class="card fold" data-fold="conn" open>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/>
-        <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>
-      </svg>
-      <h2 class="label" id="conn-h">Connection</h2>
-      <span class="chip is-bad" id="status" role="status" aria-live="polite">
-        <span class="dot"></span><span id="status_text">offline</span>
-      </span>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <div class="conn-head">
-        <div class="conn-state" id="conn_state">Disconnected</div>
-        <div class="conn-sub" id="conn_sub">Not linked to the bridge</div>
-      </div>
-      <div class="kv">
-        <div>
-          <span class="k">endpoint</span>
-          <span class="v"><code id="endpoint">ws://127.0.0.1:8765</code></span>
-          <button class="btn-icon" id="copy_endpoint" title="Copy endpoint" aria-label="Copy endpoint">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                 stroke-linecap="round" stroke-linejoin="round" id="copy_icon">
-              <rect width="14" height="14" x="8" y="8" rx="2"/>
-              <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-      <div id="conn_alert" hidden></div>
-      <div id="conn_action" style="margin-top:10px" hidden>
-        <button class="btn-primary btn-block" id="reconnect">Reconnect</button>
-      </div>
+    <div id="conn_alert" hidden></div>
+    <div id="conn_action" style="margin-top:10px" hidden>
+      <button class="btn-primary btn-block" id="reconnect">Reconnect</button>
     </div>
-  </details>
 
-  <!-- trusted-input conflict ------------------------------------------------
-       Chrome refuses chrome.debugger.attach for a whole tab when ANY frame in
-       it belongs to a different extension (password managers inject exactly
-       such frames, on exactly the login pages where trusted input matters).
-       Without this the user just sees clicking stop working on one site.
-       Collapsible but NOT remembered: it is a fresh event each time it shows.
-  ------------------------------------------------------------------------ -->
-  <details class="card fold is-warn" id="dbg_block" open hidden>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>
-        <path d="M12 9v4"/><path d="M12 17h.01"/>
-      </svg>
-      <div class="label" id="dbg-h">Trusted input blocked</div>
-      <button class="btn-mini" id="dbg_dismiss">Dismiss</button>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <div class="alert is-hint" id="dbg_text" style="margin-top:0"></div>
-    </div>
-  </details>
-
-  <!-- chat ------------------------------------------------------------------
-       ASK, as against Steer's TELL. Sits above Steer because it is the thing a
-       person opens the panel to do; Steer stays below it, unchanged, because
-       the two are different channels and collapsing them would make a note
-       typed at an idle agent silently start a run.
-       Open by default, and the only card besides Activity that is. -->
-  <details class="card fold" data-fold="chat" open>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 10h8M8 14h5"/>
-        <path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/>
-      </svg>
-      <div class="label" id="chat-h">Ask Claude<span class="card-hint">start something new</span></div>
-      <button class="btn-mini" id="clear_chat" hidden>Clear</button>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <p class="chat-empty" id="chat_empty">
-        Ask a question and Claude answers here, driving this browser in a tab of
-        its own. It needs a Claude Code session running on this machine.
-      </p>
-      <ul class="chat-log" id="chat_log" hidden></ul>
-      <div class="chat-busy" id="chat_busy" hidden>
-        <span class="dot" aria-hidden="true"></span><span>Working…</span>
-        <!-- Beside the working line rather than in the footer, because it is
-             the SAME fact: this is what "working" offers you. In the footer it
-             would sit next to Ask and read as a second way to send. -->
-        <button class="btn-mini chat-stop" id="chat_stop">Stop</button>
-      </div>
-      <textarea id="chat_text" rows="2" spellcheck="false"
-                placeholder="e.g. what's the top story on Hacker News right now?"></textarea>
-      <div class="steer-foot">
-        <button class="btn-primary" id="chat_send">Ask</button>
-        <span class="steer-when" id="chat_when">Runs on the Claude Code session that owns this bridge.</span>
-        <span class="steer-when" id="chat_spend" hidden></span>
-      </div>
-    </div>
-  </details>
-
-  <!-- steer ----------------------------------------------------------------
-       Sits directly above Activity on purpose: you read what the agent just did,
-       then say something about it. -->
-  <details class="card fold" data-fold="steer">
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-      </svg>
-      <div class="label" id="steer-h">Steer<span class="card-hint">change what it's doing</span></div>
-      <button class="btn-mini" id="clear_steer" hidden>Clear</button>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <textarea id="steer_text" rows="3" spellcheck="false"
-                placeholder="e.g. the filter is in the left sidebar, not the toolbar"></textarea>
-      <div class="steer-foot">
-        <button class="btn-primary" id="steer_send">Send</button>
-        <span class="steer-when" id="steer_when">Reaches Claude on its next browser action.</span>
-      </div>
-      <ul class="steer-list" id="steer_list" hidden></ul>
-    </div>
-  </details>
-
-  <!-- allowed sites -------------------------------------------------------- -->
-  <details class="card fold" data-fold="sites" open>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
-      </svg>
-      <div class="label" id="sites-h">Allowed sites</div>
-      <span class="count" id="sites_count" hidden></span>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <!-- pre-grant ----------------------------------------------------------
-           Without this the ONLY way into the permission table is a refusal, so
-           the first tool call against every new origin is guaranteed to fail and
-           the user's introduction to ChromeBridge is an error they then clear.
-           Deliberately the same row as the grants below it: it is the same
-           object, one step before it exists.
-      --------------------------------------------------------------------- -->
-      <div class="pregrant" id="pre_grant" hidden>
-        <div class="site-row" id="pre_row" hidden>
-          <div class="site-meta">
-            <div class="site-origin" id="pre_origin">—</div>
-            <div class="site-when" id="pre_sub">—</div>
-          </div>
-          <button class="btn-mini btn-go" id="pre_allow">Allow</button>
-        </div>
-        <p class="perm-why" id="pre_why" hidden></p>
-      </div>
-
-      <div id="sites_empty" class="empty">
-        <span class="tile" aria-hidden="true">
-          <svg class="i" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        </span>
-        <div><strong>None yet</strong>Claude can list tabs, but reads or acts only on sites you allow.</div>
-      </div>
-      <ul class="sites" id="sites" hidden></ul>
-      <div class="sites-paused" id="sites_paused" hidden>
-        Paused — these grants are inactive until you resume.
-      </div>
-    </div>
-  </details>
-
-  <!-- active tab ----------------------------------------------------------
-       The last op and its age live in the SUMMARY, so a collapsed card still
-       answers "what is Claude doing right now".
-  ------------------------------------------------------------------------ -->
-  <details class="card fold" data-fold="tab" open>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>
-      </svg>
-      <div class="label" id="tab-h">Acting on</div>
-      <span class="sum-meta" id="tab_meta">
-        <!-- Lit for the same ~20s window the on-page overlay keeps its session
-             frame alive, so the panel and the page agree about when a session is
-             live. Animating HERE is fine and animating on the page is not: the
-             panel is a document the user is looking at, while the agent's tab is
-             hidden by design and delivers zero frames (#12, and the measurement
-             in docs/research/UI-AGENT-FEEDBACK-2026-12.md). -->
-        <span class="livedot" id="live_dot" hidden aria-hidden="true"></span>
-        <span class="op" id="last_op">—</span>
-        <span class="when" id="last_ts">—</span>
-      </span>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <div id="tab_empty" class="empty">
-        <span class="tile" aria-hidden="true">
-          <svg class="i" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/></svg>
-        </span>
-        <div><strong>Idle</strong>Ask Claude Code to browse something.</div>
-      </div>
-      <div id="tab_live" hidden>
-        <div class="tab-row">
-          <div class="favicon" id="favicon"><span id="favicon_letter">?</span></div>
-          <div class="tab-meta">
-            <div class="tab-title" id="tab_title">—</div>
-            <div class="tab-url" id="tab_url">—</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </details>
-
-  <!-- activity ------------------------------------------------------------ -->
-  <details class="card fold" data-fold="feed" open>
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
-      </svg>
-      <div class="label" id="act-h">Activity</div>
-      <button class="btn-mini" id="clear_log" hidden>Clear</button>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
-      <div id="feed_empty" class="empty">
-        <span class="tile" aria-hidden="true">
-          <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-        </span>
-        <div><strong>Nothing yet</strong>Operations stream in here live.</div>
-      </div>
-      <ul class="feed" id="feed" hidden></ul>
-    </div>
-  </details>
-
-  <!-- settings ------------------------------------------------------------ -->
-  <details class="card fold" data-fold="settings" id="settings">
-    <summary class="head">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/>
-        <path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>
-      </svg>
-      <span class="label">Settings</span>
-      <span class="caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-    </summary>
-    <div class="body">
+    <div class="sec">
+      <div class="sec-h">Bridge</div>
       <div class="field">
         <label for="token">Bridge token <span class="hint">· <code>BRIDGE_TOKEN</code> in <code>.env</code></span></label>
         <div class="input-wrap">
@@ -1376,31 +1346,267 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
       </div>
 
       <button class="btn-primary btn-block" id="save">Save &amp; Connect</button>
+    </div>
 
-      <!-- The visible half of "you can see what it is doing". Default ON, and
-           read from storage on every action rather than cached, so turning it
-           off takes effect on the NEXT action rather than the next worker —
-           the same rule the permission gate follows for the same reason. -->
-      <div class="opt">
-        <div class="opt-text">
-          <label for="overlay_on">Show activity on the page</label>
-          <p>Marks the element Claude just touched, in the tab itself. Nothing is
-             added to what Claude reads.</p>
+    <!-- The visible half of "you can see what it is doing". Default ON, and
+         read from storage on every action rather than cached, so turning it
+         off takes effect on the NEXT action rather than the next worker —
+         the same rule the permission gate follows for the same reason. -->
+    <div class="opt">
+      <div class="opt-text">
+        <label for="overlay_on">Show activity on the page</label>
+        <p>Marks the element Claude just touched, in the tab itself. Nothing is
+           added to what Claude reads.</p>
+      </div>
+      <button class="switch sm" id="overlay_on" role="switch" aria-checked="true"
+              aria-label="Show activity on the page">
+        <span class="knob" aria-hidden="true"></span>
+      </button>
+    </div>
+
+    <footer class="foot">
+<span>Local only · nothing leaves your machine</span>
+<span>websocket + token · no API keys</span>
+    </footer>
+  </div>
+</div>
+
+<!-- ===================== pinned: blocking states only ================ -->
+<div class="pinned">
+  <div class="wrap">
+
+    <!-- paused ------------------------------------------------------------
+         Shown only while bridge_paused is true. Pinned, not scrolled: while
+         this is up every read and every action is refused, which is the
+         definition of a state that blocks the whole screen.
+    ------------------------------------------------------------------- -->
+    <div class="banner" id="paused_banner" role="status" hidden>
+      <span class="glyph" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="currentColor">
+          <rect x="4" y="3" width="3" height="10" rx="1"/><rect x="9" y="3" width="3" height="10" rx="1"/>
+        </svg>
+      </span>
+      <div class="banner-body">
+        <div class="banner-title">Paused</div>
+        <div class="banner-sub">Every read and action is refused until you resume.</div>
+      </div>
+      <button class="btn-warn" id="resume_btn">Resume</button>
+    </div>
+
+    <!-- permission request -------------------------------------------------
+         The first-run interaction: Claude tried to act on a site, the gate
+         refused it and recorded the origin. One click grants it.
+
+         PINNED so it is visible from Chat, Activity and Sites alike. The
+         panel has no auto-scroll and no auto-open, so in the old stacked
+         layout its visibility depended on where the reader happened to be
+         scrolled; here there is nowhere to be scrolled to.
+    ------------------------------------------------------------------- -->
+    <section class="card is-attn" id="perm_req" aria-labelledby="perm-h" hidden>
+      <div class="perm-head">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:13px;height:13px">
+          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+          <path d="M12 8v4"/><path d="M12 16h.01"/>
+        </svg>
+        <span id="perm-h">Permission requested</span>
+        <span class="sp"></span>
+        <span class="claude-tag">Claude</span>
+      </div>
+      <div class="perm-body">
+        <div class="perm-origin" id="perm_origin">—</div>
+        <p class="perm-why" id="perm_why">—</p>
+        <div class="perm-actions">
+          <button class="btn-primary" id="perm_allow">Allow this site</button>
+          <button id="perm_dismiss">Not now</button>
         </div>
-        <button class="switch sm" id="overlay_on" role="switch" aria-checked="true"
-                aria-label="Show activity on the page">
-          <span class="knob" aria-hidden="true"></span>
-        </button>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- ===================== segments ==================================== -->
+<nav class="segs" aria-label="Panel sections">
+  <div class="wrap" role="tablist">
+    <button class="seg" data-seg="chat" role="tab" aria-selected="true"
+            aria-controls="view_chat" id="seg_chat">
+      Chat<span class="dot9 is-live" id="seg_chat_dot" hidden aria-hidden="true"></span>
+    </button>
+    <button class="seg" data-seg="activity" role="tab" aria-selected="false"
+            aria-controls="view_activity" id="seg_activity">
+      Activity<span class="dot9 is-live" id="seg_act_dot" hidden aria-hidden="true"></span>
+    </button>
+    <button class="seg" data-seg="sites" role="tab" aria-selected="false"
+            aria-controls="view_sites" id="seg_sites">
+      Sites<span class="count" id="sites_count" hidden></span><span class="dot9" id="seg_sites_dot" hidden aria-hidden="true"></span>
+    </button>
+  </div>
+</nav>
+
+<!-- ===================== chat ======================================== -->
+<!-- ASK, as against Steer's TELL. The conversation is the panel's body and
+     the composer is docked under it; the two are not collapsed together
+     because a note typed at an idle agent must not silently start a run
+     (docs/research/PANEL-CHAT-DESIGN-2026-12.md §11.2). -->
+<section class="view" data-view="chat" id="view_chat" role="tabpanel" aria-labelledby="seg_chat">
+  <div class="scroll" id="chat_scroll">
+    <div class="wrap">
+      <p class="chat-empty" id="chat_empty">
+        <b>Ask Claude to use this browser.</b>
+        It answers here and works in a tab of its own, with your logins. Needs a
+        Claude Code session running on this machine.
+      </p>
+      <ul class="chat-log" id="chat_log" hidden></ul>
+      <div class="chat-busy" id="chat_busy" hidden>
+        <span class="dot" aria-hidden="true"></span><span>Working…</span>
+        <!-- Beside the working line rather than in the dock, because it is
+             the SAME fact: this is what "working" offers you. In the dock it
+             would sit next to Ask and read as a second way to send. -->
+        <button class="btn-mini chat-stop" id="chat_stop">Stop</button>
       </div>
     </div>
-  </details>
+  </div>
 
-  <footer class="foot">
-    <span>Local only · nothing leaves your machine</span>
-    <span>websocket + token · no API keys</span>
-  </footer>
+  <div class="dock">
+    <div class="wrap">
+      <textarea id="chat_text" rows="2" spellcheck="false"
+                placeholder="Ask Claude…  e.g. what's the top story on Hacker News?"></textarea>
+      <div class="steer-foot">
+        <button class="btn-primary" id="chat_send">Ask</button>
+        <span class="steer-when" id="chat_when"
+              title="Runs on the Claude Code session that owns this bridge.">Runs on the Claude Code session that owns this bridge.</span>
+        <span class="steer-when" id="chat_spend" hidden></span>
+        <button class="btn-mini" id="clear_chat" hidden>Clear</button>
+      </div>
+    </div>
+  </div>
+</section>
 
-</main>
+<!-- ===================== activity ==================================== -->
+<section class="view" data-view="activity" id="view_activity" role="tabpanel"
+         aria-labelledby="seg_activity" hidden>
+  <div class="scroll">
+    <div class="wrap">
+
+      <!-- trusted-input conflict ----------------------------------------
+           Chrome refuses chrome.debugger.attach for a whole tab when ANY frame
+           in it belongs to a different extension (password managers inject
+           exactly such frames, on exactly the login pages where trusted input
+           matters). It does NOT block the panel, so by keyline patterns law 22
+           it is not a banner: it is an item in the one place that answers
+           "what has the agent been doing", and the Activity segment shows an
+           amber dot while it is up.
+      ---------------------------------------------------------------- -->
+      <section class="sec" id="dbg_block" hidden>
+        <div class="sec-h">
+          <span>Trusted input blocked</span><span class="sp"></span>
+          <button class="btn-mini" id="dbg_dismiss">Dismiss</button>
+        </div>
+        <div class="alert is-hint" id="dbg_text" style="margin-top:0"></div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-h">Acting on</div>
+        <div id="tab_empty" class="empty">
+          <span class="tile" aria-hidden="true">
+            <svg class="i" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/></svg>
+          </span>
+          <div><strong>Idle</strong>Ask Claude to browse something.</div>
+        </div>
+        <div id="tab_live" hidden>
+          <div class="tab-row">
+            <div class="favicon" id="favicon"><span id="favicon_letter">?</span></div>
+            <div class="tab-meta">
+              <div class="tab-title" id="tab_title">—</div>
+              <div class="tab-url" id="tab_url">—</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-h">
+          <span>Recent operations</span><span class="sp"></span>
+          <button class="btn-mini" id="clear_log" hidden>Clear</button>
+        </div>
+        <div id="feed_empty" class="empty">
+          <span class="tile" aria-hidden="true">
+            <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          </span>
+          <div><strong>Nothing yet</strong>Operations stream in here live.</div>
+        </div>
+        <ul class="feed" id="feed" hidden></ul>
+      </section>
+
+      <!-- steer -----------------------------------------------------------
+           Here, and not beside Ask, for the reason it has always carried:
+           "you read what the agent just did, then say something about it".
+           It is a different channel from Ask — a note RIDES a turn already
+           happening and cannot start one.
+      ---------------------------------------------------------------- -->
+      <section class="sec">
+        <div class="sec-h">
+          <span>Steer</span><span class="sp"></span>
+          <button class="btn-mini" id="clear_steer" hidden>Clear</button>
+        </div>
+        <textarea id="steer_text" rows="2" spellcheck="false"
+                  placeholder="e.g. the filter is in the left sidebar, not the toolbar"></textarea>
+        <div class="steer-foot">
+          <button class="btn-primary" id="steer_send">Send</button>
+          <span class="steer-when" id="steer_when">Reaches Claude on its next browser action.</span>
+        </div>
+        <ul class="steer-list" id="steer_list" hidden></ul>
+      </section>
+
+    </div>
+  </div>
+</section>
+
+<!-- ===================== sites ======================================= -->
+<!-- The consent surface. A segment rather than a page in the setup sheet:
+     granting is the product's central interaction, not a setting, and it has
+     to stay one tap from wherever the reader is. -->
+<section class="view" data-view="sites" id="view_sites" role="tabpanel"
+         aria-labelledby="seg_sites" hidden>
+  <div class="scroll">
+    <div class="wrap">
+
+      <!-- pre-grant ----------------------------------------------------
+           Without this the ONLY way into the permission table is a refusal, so
+           the first tool call against every new origin is guaranteed to fail and
+           the user's introduction to ChromeBridge is an error they then clear.
+           Deliberately the same row as the grants below it: it is the same
+           object, one step before it exists.
+      --------------------------------------------------------------- -->
+      <div class="pregrant" id="pre_grant" hidden>
+        <div class="site-row" id="pre_row" hidden>
+          <div class="site-meta">
+            <div class="site-origin" id="pre_origin">—</div>
+            <div class="site-when" id="pre_sub">—</div>
+          </div>
+          <button class="btn-mini btn-go" id="pre_allow">Allow</button>
+        </div>
+        <p class="perm-why" id="pre_why" hidden></p>
+      </div>
+
+      <section class="sec">
+        <div class="sec-h">Allowed sites</div>
+        <div id="sites_empty" class="empty">
+          <span class="tile" aria-hidden="true">
+            <svg class="i" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <div><strong>None yet</strong>Claude can list tabs, but reads or acts only on sites you allow.</div>
+        </div>
+        <ul class="sites" id="sites" hidden></ul>
+        <div class="sites-paused" id="sites_paused" hidden>
+          Paused — these grants are inactive until you resume.
+        </div>
+      </section>
+
+    </div>
+  </div>
+</section>
+
 <script src="panel.js"></script>
 </body>
 </html>
