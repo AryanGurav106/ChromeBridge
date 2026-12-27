@@ -275,6 +275,33 @@ async def main():
               await p6.locator("#chat_spend").inner_text())
         await p6.close()
 
+        # WHEN. `ts` was written on every entry from the day the chat shipped
+        # and read by nothing, which is why the pane looked like it kept no
+        # history when it keeps 200 messages across panel closes.
+        p8, e8 = await fresh(
+            'window.__storage.bridge_chat = ['
+            '{id:"1", role:"user", text:"a question", ts: Date.now() - 3600000},'
+            '{id:"2", role:"tool", text:"navigate https://x.test", ts: Date.now() - 3500000},'
+            '{id:"3", role:"assistant", text:"an answer", ts: Date.now() - 3400000}'
+            '];')
+        _whens = p8.locator("#chat_log .chat-when")
+        _n = await _whens.count()
+        # Guarded: inner_text() on a locator matching NOTHING waits out the
+        # full 30s timeout and then THROWS, so the ablated arm crashed and
+        # PN40/PN41 reported nothing at all -- untested rather than broken,
+        # which is the shape this suite exists to avoid.
+        _first = await _whens.first.inner_text() if _n else ""
+        check("PN39 a message says WHEN it was said — the ts was stored from the "
+              "first day and rendered by nothing",
+              _n == 2 and "ago" in _first, f"n={_n} first={_first!r}")
+        check("PN40 CONTROL a tool line carries none — it is a compact status "
+              "under the turn that caused it, and a time on each would double "
+              "the pane's height to date something already dated",
+              await p8.locator("#chat_log li.is-tool .chat-when").count() == 0)
+        check("PN41 ...and the exact time is on `title`, so it costs no space",
+              bool(await p8.locator("#chat_log li").first.get_attribute("title")))
+        await p8.close()
+
         p7, e7 = await fresh("window.__storage.bridge_chat = [];")
         check("PN38 CONTROL: a chat that has cost nothing shows no figure — "
               "'$0.00' reads as a measurement when it means 'nothing yet'",

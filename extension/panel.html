@@ -970,6 +970,10 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
 /* A tool that FAILED. Dimmer than an error message and aligned with the other
    tool lines, because it is the same kind of fact -- what the agent did -- and
    not the agent speaking. Warn rather than bad: the turn may still recover. */
+/* A block, so it sits under the message rather than reflowing it, and muted
+   enough to read as metadata rather than as something the agent said. */
+.chat-when { display: block; margin-top: 3px; font-size: 10px; color: var(--text-3);
+             font-variant-numeric: tabular-nums; }
 .chat-log li.is-tool_error { align-self: flex-start; background: transparent;
                              border-color: var(--warn-line, var(--line-2));
                              color: var(--warn); font-family: var(--mono);

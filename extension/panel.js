@@ -340,6 +340,11 @@ function tick() {
   document.querySelectorAll("#feed .when").forEach((el) => {
     el.textContent = relTime(Number(el.dataset.ts) || 0);
   });
+  // The chat's times go stale the same way, so they ride the same ticker
+  // rather than a second one (PRINCIPLES 17).
+  document.querySelectorAll("#chat_log .chat-when").forEach((el) => {
+    el.textContent = relTime(Number(el.dataset.ts) || 0);
+  });
   // Same for the access cards. The site rows are re-stamped in place rather
   // than re-rendered: rebuilding the list every second would drop focus off a
   // Revoke button mid-keyboard-navigation.
@@ -737,6 +742,27 @@ function renderChat() {
     li.textContent = role === "tool" ? "→ " + m.text
                    : role === "tool_error" ? "✗ " + m.text
                    : m.text;
+    // WHEN. Every entry has carried a `ts` since the chat shipped and NOTHING
+    // read it -- the half-contract this codebase has deleted five times, and
+    // the reason the pane looked like it kept no history when it keeps 200
+    // messages across panel closes and worker evictions. You cannot tell a
+    // conversation from this morning from one from last week if nothing is
+    // dated.
+    // The exact time goes on `title` for every row, which costs no space; the
+    // relative one is VISIBLE on what someone said or was told, and not on
+    // tool lines -- those are already a compact status under the turn that
+    // caused them, and a time on each would double the pane's height to date
+    // something their own turn already dates.
+    if (m.ts) {
+      try { li.title = new Date(m.ts).toLocaleString(); } catch (e) {}
+      if (role !== "tool" && role !== "tool_error") {
+        const w = document.createElement("span");
+        w.className = "chat-when";
+        w.dataset.ts = String(m.ts);
+        w.textContent = relTime(m.ts);
+        li.appendChild(w);
+      }
+    }
     log.appendChild(li);
   }
   // Pin to the newest. A conversation reads bottom-up and a pane that keeps

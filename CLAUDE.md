@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1807 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1810 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1807 checks, ~178s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1810 checks, ~178s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13104,12 +13104,31 @@ granted in the side panel is refused with the same message the agent gets.
     dedenting, which only shows up if you compile the generated source rather
     than reading it.
 
-    Suites: 1807 checks across 24. New — CH36/CH38 (a failed tool is said when
+    Suites: 1810 checks across 24. New — CH36/CH38 (a failed tool is said when
     it fails; the turn reports its cost) with CH37/CH39 as the controls that
     stop "print everything" and "always show a number" satisfying them, and
     PN36/PN37 with PN38 the control that a chat costing nothing shows no
     figure. Ablated: removing the `user`-frame branch fails CH36, discarding
     the cost fails CH38, and both controls pass in both arms.
+
+    **AND A FOURTH, FROM THE USER LOOKING AT IT: "no timestamps, no history?"**
+    Three different answers, and checking beat guessing on all three. The
+    transcript DOES persist -- 200 messages in `chrome.storage.local`, across
+    panel closes and worker evictions. There is no chat LIST, which is a real
+    limit (`OPEN.md` 25.1). And **every entry has carried a `ts` since the chat
+    shipped, read by nothing** -- the half-contract again, and the reason the
+    pane LOOKED like it kept no history: you cannot tell this morning's
+    conversation from last week's if nothing is dated. `relTime` already
+    existed and was used nine times elsewhere in that file.
+    Visible on what was SAID, not on tool lines -- those are a compact status
+    under the turn that caused them, and a time on each would double the pane's
+    height to date something its own turn already dates (PN40). The exact time
+    is on `title`, which costs no space. They ride the ticker that already
+    refreshes the Activity feed's relative times rather than a second one.
+    **My own check crashed instead of failing, for the FOURTH time tonight**:
+    `inner_text()` on a locator matching nothing waits out the full 30s and
+    throws, so the ablated arm died and PN40/PN41 reported nothing -- untested
+    rather than broken.
 
 ## Debugging starting points
 
