@@ -256,8 +256,22 @@ async function queueSteer(text) {
 // time the panel closes and this worker is evicted on Chrome's schedule, so an
 // in-memory transcript loses the conversation the moment the user looks away.
 const CHAT_MAX = 200;
+// HOW MANY CONVERSATIONS ARE KEPT, and the arithmetic rather than a number
+// someone liked: `chrome.storage.local` is 10 MB and this manifest does NOT
+// request `unlimitedStorage`. A message is {id, role, text, ts}; a full chat
+// of CHAT_MAX turns at a few hundred characters each is ~120 KB. Twenty of
+// those is ~2.4 MB, which leaves the permission table, the action log and the
+// steer queue room to breathe. Over the cap the OLDEST chat is dropped, never
+// the active one.
+const CHATS_MAX = 20;
 let _chat = [];
 let _chatLoaded = false;
+// The archive. Each entry is {id, session_id, title, started, last, msgs}.
+// `session_id` is what `--resume` takes, so it is the difference between
+// reopening a chat the agent REMEMBERS and replaying text at a fresh one; it
+// is null until the child's first `init` frame reports it.
+let _chats = [];
+let _chatCur = null;
 // Whether the agent is mid-answer. Kept out of the message list because it is
 // state, not history: a `done` that arrives after the panel was closed must
 // still clear it, and a list of messages cannot express "nothing is happening".
@@ -271,10 +285,27 @@ async function _loadChat() {
   _chatLoaded = true;
   try {
     const s = await chrome.storage.local.get(
-      ["bridge_chat", "bridge_chat_busy", "bridge_chat_spend"]);
+      ["bridge_chat", "bridge_chat_busy", "bridge_chat_spend",
+       "bridge_chats", "bridge_chat_cur"]);
     if (Array.isArray(s.bridge_chat)) _chat = s.bridge_chat.slice(-CHAT_MAX);
     _chatBusy = !!s.bridge_chat_busy;
     _chatSpend = Number(s.bridge_chat_spend) || 0;
+    _chats = Array.isArray(s.bridge_chats) ? s.bridge_chats : [];
+    _chatCur = s.bridge_chat_cur || null;
+    // MIGRATION, once. Every profile that used the panel before chats were a
+    // list has a conversation in `bridge_chat` and no archive. Dropping it on
+    // upgrade would delete the user's history to ship a history feature, so
+    // it becomes the first entry -- with no session_id, because that chat's
+    // child was spawned with --no-session-persistence and there is nothing to
+    // resume. The panel SAYS so rather than offering a reopen that cannot
+    // restore anything.
+    if (!_chats.length && _chat.length) {
+      _chatCur = _chatId();
+      _chats = [{ id: _chatCur, session_id: null, title: _chatTitle(_chat),
+                  started: _chat[0] && _chat[0].ts || Date.now(),
+                  last: _chat[_chat.length - 1].ts || Date.now(),
+                  msgs: _chat.slice(), legacy: true }];
+    }
   } catch (e) {}
 }
 
@@ -283,19 +314,64 @@ async function _saveChat() {
     await chrome.storage.local.set({
       bridge_chat: _chat, bridge_chat_busy: _chatBusy,
       bridge_chat_spend: _chatSpend,
+      bridge_chats: _chats, bridge_chat_cur: _chatCur,
     });
   } catch (e) {}
 }
 
+// A chat's name, taken from what the PERSON said first rather than from what
+// the agent replied: the question is what they will be scanning the list for.
+// No model call and no summary -- a title that costs a turn is a title that
+// costs 3.6 seconds (#38).
+function _chatTitle(msgs) {
+  const first = (msgs || []).find((m) => m && m.role === "user" && m.text);
+  const t = String((first && first.text) || "").replace(/\s+/g, " ").trim();
+  if (!t) return "New chat";
+  return t.length > 60 ? t.slice(0, 59) + "\u2026" : t;
+}
+
+// Fold the live transcript into its archive entry. Called on every write, so
+// a worker evicted mid-conversation loses nothing: the archive is never
+// behind the thing it archives.
+function _syncCur() {
+  if (!_chatCur) return;
+  let e = _chats.find((c) => c && c.id === _chatCur);
+  if (!e) {
+    e = { id: _chatCur, session_id: null, title: "New chat",
+          started: Date.now(), last: Date.now(), msgs: [] };
+    _chats.push(e);
+  }
+  e.msgs = _chat.slice();
+  e.last = (_chat.length && _chat[_chat.length - 1].ts) || e.last || Date.now();
+  if (!e.title || e.title === "New chat") e.title = _chatTitle(_chat);
+  // Oldest first out, and NEVER the one being written to -- a cap that can
+  // evict the active chat would delete the conversation under the user as
+  // they type into it.
+  while (_chats.length > CHATS_MAX) {
+    const i = _chats.findIndex((c) => c && c.id !== _chatCur);
+    if (i < 0) break;
+    _chats.splice(i, 1);
+  }
+}
+
 function _chatId() {
-  return (self.crypto && crypto.randomUUID) ? crypto.randomUUID()
+  // `typeof self`, not `self.crypto`: this file is loaded into a node:vm by
+  // tools/test_ops.js, where `self` does not exist and a bare reference
+  // THROWS. The same reasoning as `_isInstalledExtension` -- a function that
+  // assumes a browser global is one the router cannot be tested through.
+  const c = (typeof self !== "undefined" && self.crypto) ? self.crypto
+          : (typeof crypto !== "undefined" ? crypto : null);
+  return (c && c.randomUUID) ? c.randomUUID()
        : String(Date.now()) + "-" + Math.random().toString(16).slice(2);
 }
 
 async function _chatPush(entry) {
   await _loadChat();
+  // A message with no chat to belong to is the first message of a new one.
+  if (!_chatCur) _chatCur = _chatId();
   _chat.push(entry);
   if (_chat.length > CHAT_MAX) _chat = _chat.slice(-CHAT_MAX);
+  _syncCur();
   await _saveChat();
   return entry;
 }
@@ -351,6 +427,80 @@ function stopChat() {
     ws.send(JSON.stringify({ event: "chat_stop", ts: Date.now() }));
     return true;
   } catch (e) { return false; }
+}
+
+// Switch the running agent to another stored conversation, or to a fresh one.
+// `session_id` null means "start clean"; the server resumes when it is set.
+// Returns false when the bridge is down, which the panel SAYS rather than
+// silently leaving the user on a chat whose agent never changed.
+function openChatOnServer(sessionId) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(JSON.stringify({ event: "chat_open",
+                             session_id: sessionId || null, ts: Date.now() }));
+    return true;
+  } catch (e) { return false; }
+}
+
+// Park the live transcript in the archive and swap in another. ONE function
+// for new / open / delete, because all three are the same two steps -- fold
+// what is on screen away, then put something else there -- and three copies
+// of that is how the archive ends up disagreeing with the panel.
+async function switchChat(targetId) {
+  await _loadChat();
+  _syncCur();
+  const target = targetId
+    ? _chats.find((c) => c && c.id === targetId) : null;
+  if (targetId && !target) return { ok: false, reason: "no such chat" };
+  _chatCur = target ? target.id : _chatId();
+  _chat = target ? (target.msgs || []).slice() : [];
+  // The spend figure belongs to the conversation, so it travels with it --
+  // and an archived chat has no stored total, so reopening one shows none
+  // rather than carrying the previous chat's number across.
+  _chatSpend = 0;
+  _chatBusy = false;
+  if (!target) _syncCur();
+  await _saveChat();
+  // A LEGACY chat has no session id and cannot be resumed: its child was
+  // spawned before sessions were persisted. Opening it still shows the
+  // transcript; the panel marks it so the user is not told the agent
+  // remembers something it has never seen.
+  const sent = openChatOnServer(target && target.session_id);
+  return { ok: true, id: _chatCur, sent,
+           resumable: !!(target && target.session_id) };
+}
+
+// Empty the conversation on screen AND its archive entry. A NAMED function
+// rather than a block inside the message handler, for the reason #30 records
+// costing `delta` its whole life: logic nested inside its only caller is
+// logic no check can reach.
+async function clearChat() {
+  await _loadChat();
+  _chat = [];
+  _chatLoaded = true;      // don't let a later load resurrect what we cleared
+  // The flag goes with it. Clearing the transcript while leaving "thinking"
+  // set would leave the panel waiting on a turn whose question is gone.
+  _chatBusy = false;
+  // The total belongs to the conversation, so Clear clears it too --
+  // a spend figure outliving the chat it describes is just a wrong number.
+  _chatSpend = 0;
+  // AND THE ARCHIVE ENTRY, or Clear empties the view while the list keeps
+  // the conversation -- switch away and back and it returns. `_syncCur`
+  // rewrites the entry from the live transcript, which is now empty.
+  _syncCur();
+  await _saveChat();
+  return { ok: true };
+}
+
+async function deleteChat(id) {
+  await _loadChat();
+  const i = _chats.findIndex((c) => c && c.id === id);
+  if (i < 0) return { ok: false };
+  _chats.splice(i, 1);
+  // Deleting the one you are looking at leaves you somewhere, never nowhere.
+  if (_chatCur === id) return await switchChat(null);
+  await _saveChat();
+  return { ok: true, id: _chatCur };
 }
 
 async function broadcastAction(op, tab) {
@@ -16541,6 +16691,34 @@ async function handleOp({ id, op, params }) {
         // running total belongs in one place that is always current; as a
         // message it would be a line per turn saying a number that the line
         // below it supersedes.
+        if (_kind === "session") {
+          const _sid = String(params.session_id || "");
+          if (_sid) {
+            if (!_chatCur) _chatCur = _chatId();
+            _syncCur();
+            const e = _chats.find((c) => c && c.id === _chatCur);
+            if (e) e.session_id = _sid;
+            await _saveChat();
+          }
+          result = { ok: true };
+          break;
+        }
+        // The child compacted. A LINE IN THE TRANSCRIPT, not state, because
+        // it happened at a point IN the conversation and the reader needs to
+        // know which half of it the agent still has verbatim.
+        if (_kind === "compact") {
+          await _chatPush({ id: _chatId(), role: "compact",
+                            text: "earlier messages were compacted",
+                            ts: Date.now() });
+          result = { ok: true };
+          break;
+        }
+        // Opening or resuming reports itself so the panel can stop saying
+        // "waiting" without a model turn having happened.
+        if (_kind === "opened") {
+          result = { ok: true };
+          break;
+        }
         if (_kind === "cost") {
           const _t = Number(params.total_usd);
           if (isFinite(_t)) { _chatSpend = _t; await _saveChat(); }
@@ -18599,16 +18777,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, sent: false }));
   } else if (msg && msg.kind === "stop_chat") {
     sendResponse({ ok: stopChat() });
+  } else if (msg && msg.kind === "new_chat") {
+    switchChat(null).then(sendResponse).catch(() => sendResponse({ ok: false }));
+  } else if (msg && msg.kind === "open_chat") {
+    switchChat(msg.id).then(sendResponse).catch(() => sendResponse({ ok: false }));
+  } else if (msg && msg.kind === "delete_chat") {
+    deleteChat(msg.id).then(sendResponse).catch(() => sendResponse({ ok: false }));
   } else if (msg && msg.kind === "clear_chat") {
-    _chat = [];
-    _chatLoaded = true;      // don't let a later load resurrect what we cleared
-    // The flag goes with it. Clearing the transcript while leaving "thinking"
-    // set would leave the panel waiting on a turn whose question is gone.
-    _chatBusy = false;
-    // The total belongs to the conversation, so Clear clears it too --
-    // a spend figure outliving the chat it describes is just a wrong number.
-    _chatSpend = 0;
-    _saveChat()
+    clearChat()
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));
   } else if (msg && msg.kind === "clear_steer") {

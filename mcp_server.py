@@ -4850,6 +4850,12 @@ async def _on_extension_event(msg: dict) -> None:
         _CHAT_TASKS.add(t := asyncio.create_task(_on_chat_message(msg)))
         t.add_done_callback(_CHAT_TASKS.discard)
         return
+    if msg.get("event") == "chat_open":
+        # Same create_task reason as above: this runs inside the bridge read
+        # loop and `_on_chat_open` emits through it.
+        _CHAT_TASKS.add(t := asyncio.create_task(_on_chat_open(msg)))
+        t.add_done_callback(_CHAT_TASKS.discard)
+        return
     if msg.get("event") == "chat_stop":
         # Same create_task reason as above -- this handler runs inside the
         # bridge read loop and `_on_chat_stop` emits, which needs that loop.
@@ -5125,8 +5131,14 @@ async def _chat_emit(ev: dict) -> None:
         _log(f"chat_emit failed: {e}")
 
 
-async def _chat_start() -> Optional[str]:
-    """Spawn the agent. Returns an error sentence, or None on success."""
+async def _chat_start(resume: Optional[str] = None) -> Optional[str]:
+    """Spawn the agent. Returns an error sentence, or None on success.
+
+    `resume` is a session id the panel stored from an earlier chat's `session`
+    event. MEASURED in two separate processes before this was built on: the
+    child really does get its context back, so reopening a chat restores what
+    the agent KNOWS and not just what the transcript SHOWS.
+    """
     if _CHAT["session"] is not None and _CHAT["session"].alive:
         return None
     workdir = _chat.make_workdir()
@@ -5146,7 +5158,7 @@ async def _chat_start() -> Optional[str]:
              "BRIDGE_TOKEN": _resolve_token(),
              _chat.ENV_PANEL_CHAT: "1"},
     )
-    argv = _chat.build_child_argv(cfg, _chat_allowed_tools())
+    argv = _chat.build_child_argv(cfg, _chat_allowed_tools(), resume=resume)
     sess = _chat.ChatSession(argv, workdir, env, _chat_emit)
     try:
         await sess.start()
@@ -5167,6 +5179,41 @@ async def _chat_stop() -> None:
         await sess.stop()
     _chat.drop_workdir(_CHAT.pop("workdir", None))
     _CHAT["workdir"] = None
+
+
+async def _on_chat_open(msg: dict) -> None:
+    """Switch the running child to another stored session, or start a fresh one.
+
+    The SAME two guards as `_on_chat_message`: only the hub runs a child, and
+    a chat child must never open a chat of its own.
+
+    STOP THEN START, never both at once. One child at a time is the whole of
+    the serial-by-construction rule the send path already relies on, and two
+    children sharing one `_chat_emit` would interleave two conversations into
+    one transcript with nothing saying which line came from where.
+    """
+    if PANEL_CHAT or bridge is None or not getattr(bridge, "is_hub", False):
+        return
+    if _CHAT["starting"]:
+        return
+    sid = msg.get("session_id") or None
+    await _chat_stop()
+    _CHAT["starting"] = True
+    try:
+        err = await _chat_start(resume=sid)
+    finally:
+        _CHAT["starting"] = False
+    if err:
+        await _chat_emit({"kind": "error", "text": err})
+        await _chat_emit({"kind": "done"})
+        return
+    # An EMPTY turn is not sent to wake it: the child reports its session id in
+    # the `init` frame as soon as it starts, and spending a model turn to learn
+    # something the startup already tells us is the cost this whole feature is
+    # trying to avoid (#38: a turn is 92-97% of a tool call).
+    await _chat_emit({"kind": "opened",
+                      "resumed": bool(sid),
+                      "session_id": sid})
 
 
 async def _on_chat_stop() -> None:

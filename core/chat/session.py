@@ -105,7 +105,8 @@ SYSTEM_NOTE = (
 
 
 def build_child_argv(mcp_config: str, allowed_tools: str,
-                     claude_bin: str = "claude") -> list:
+                     claude_bin: str = "claude",
+                     resume: Optional[str] = None) -> list:
     """The spawn shape, as a list, so a test can assert it without spawning.
 
     Separated from spawn() deliberately: the flags here are the security
@@ -121,12 +122,25 @@ def build_child_argv(mcp_config: str, allowed_tools: str,
         "--verbose",
         "--mcp-config", mcp_config,
         "--strict-mcp-config",
-        # The panel keeps its own transcript in chrome.storage.local. Writing a
-        # second copy of the user's conversation into ~/.claude without asking
-        # is not a thing to do quietly, and Phase 3 has no resume UI to read it
-        # -- a declared field nothing reads is the half-contract shape this
-        # codebase has deleted five times (PRINCIPLES 14).
-        "--no-session-persistence",
+        # PERSISTED, deliberately, and this reverses an earlier decision.
+        # `--no-session-persistence` was right while there was no resume UI to
+        # read a stored session back -- a second copy of the user's
+        # conversation in ~/.claude that nothing could open is the
+        # half-contract shape this codebase has deleted five times. There is a
+        # reader now, and the owner asked for it knowing the consequence: a
+        # panel chat appears in `claude --resume` beside their terminal
+        # sessions.
+        #
+        # MEASURED before it was built on, with TWO SEPARATE PROCESSES,
+        # because that is the real case -- the first child is dead by the time
+        # the second starts. A token stated once in process 1 came back from
+        # process 2 under `--resume <id>`, on the same session id. Without
+        # that, "reopen an old chat" could only ever replay text at the user
+        # while a fresh agent read it for the first time, which is a weaker
+        # feature and one the panel would have to SAY rather than imply.
+        #
+        # Auto-compaction needs no flag: `--autocompact` defaults to `auto`,
+        # so the child compacts on its own exactly like a terminal session.
         # The whole threat model. See the module docstring.
         "--tools", "",
         "--allowedTools", allowed_tools,
@@ -135,7 +149,7 @@ def build_child_argv(mcp_config: str, allowed_tools: str,
         # "thinking" and no way to find out why.
         "--permission-prompts", "none",
         "--append-system-prompt", SYSTEM_NOTE,
-    ]
+    ] + (["--resume", resume] if resume else [])
 
 
 def build_mcp_config(python: str, server: str, env: Optional[dict] = None) -> str:
@@ -342,7 +356,22 @@ class ChatSession:
                     continue
                 t = f.get("type")
                 if t == "system" and f.get("subtype") == "init":
-                    self.session_id = f.get("session_id") or self.session_id
+                    _sid = f.get("session_id")
+                    if _sid and _sid != self.session_id:
+                        self.session_id = _sid
+                        # The panel stores this and hands it back to reopen the
+                        # chat. Emitted rather than returned, because the id is
+                        # only known once the child has started talking.
+                        await self._emit({"kind": "session", "session_id": _sid})
+                    continue
+                # COMPACTION. Matched on the subtype CONTAINING "compact"
+                # rather than on an exact name: the measured frame set is open
+                # (three of six kinds on a trivial turn were ones we did not
+                # know about), and a boundary we fail to recognise is a
+                # conversation that silently loses its early half with nothing
+                # in the transcript saying so.
+                if t == "system" and "compact" in str(f.get("subtype") or ""):
+                    await self._emit({"kind": "compact"})
                     continue
                 if t == "assistant":
                     for b in (f.get("message") or {}).get("content") or []:

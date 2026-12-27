@@ -189,9 +189,26 @@ async def main():
           "to start without it)",
           "--verbose" in argv)
 
-    check("CH8 the panel's transcript is the only copy — the child does not write "
-          "the conversation to ~/.claude",
-          "--no-session-persistence" in argv)
+    # REWRITTEN with the decision, not around it. This asserted
+    # `--no-session-persistence`, which was right while nothing could read a
+    # stored session back; the owner asked for resumable chats knowing the
+    # consequence, so the flag is gone and the claim it encoded is false now.
+    # Deleting the check instead would leave the REVERSAL unguarded, and a
+    # privacy-relevant default that flips back by accident is exactly what a
+    # check is for.
+    #
+    # BOTH HALVES, because persisting a conversation nothing can reopen is the
+    # half-contract the deleted flag's own comment warned about (PRINCIPLES
+    # 14): the child must be persisted AND `--resume` must be reachable.
+    check("CH8 chats are PERSISTED, so a panel conversation can be resumed — "
+          "and the reader exists, which is what makes writing it defensible",
+          "--no-session-persistence" not in argv
+          and "--resume" in chat.build_child_argv("{}", "a", resume="SID"))
+
+    check("CH8b CONTROL: --resume is absent when no session was asked for, so "
+          "an ordinary new chat starts clean rather than reopening whatever "
+          "ran last",
+          "--resume" not in argv)
 
     check("CH9 nobody is at a terminal, so anything that would prompt is denied "
           "rather than hanging the panel on 'Working…' for ever",

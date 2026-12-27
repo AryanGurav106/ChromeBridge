@@ -1162,6 +1162,34 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
    enough to read as metadata rather than as something the agent said. */
 .chat-when { display: block; margin-top: 3px; font-size: 10px; color: var(--text-3);
              font-variant-numeric: tabular-nums; }
+.chat-bar { display: flex; align-items: center; gap: 8px;
+            padding: 8px var(--pad); border-bottom: 1px solid var(--line);
+            flex: none; }
+.chat-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px;
+             background: none; border: 0; padding: 0; cursor: pointer;
+             font: inherit; font-size: 12px; font-weight: 550;
+             color: var(--text); text-align: left; }
+.chat-pick #chat_name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pick svg { width: 13px; height: 13px; flex: none; color: var(--text-3);
+                 transition: transform .15s var(--ease); }
+.chat-pick[aria-expanded="true"] svg { transform: rotate(180deg); }
+.chat-list { list-style: none; margin: 0; padding: 6px var(--pad) var(--pad);
+             overflow-y: auto; flex: 1; min-height: 0; }
+.chat-list li { display: flex; align-items: center; gap: 8px; padding: 8px 9px;
+                border-radius: var(--r-sm); cursor: pointer; }
+.chat-list li:hover { background: rgba(255,255,255,.04); }
+.chat-list li.is-cur { background: rgba(255,107,53,.08); }
+.chat-list .t { flex: 1; min-width: 0; }
+.chat-list .t b { display: block; font-size: 12px; font-weight: 550; color: var(--text);
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A chat recorded before sessions were persisted can be READ and not resumed.
+   Saying so is the difference between "the agent remembers this" and "here is
+   what was said", which are different promises. */
+.chat-list .t span { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); }
+.chat-list .x { flex: none; background: none; border: 0; cursor: pointer;
+                color: var(--text-3); font-size: 15px; line-height: 1; padding: 2px 4px; }
+.chat-list .x:hover { color: var(--bad); }
+.chat-list .none { color: var(--text-3); font-size: 12px; padding: 10px 9px; cursor: default; }
 .chat-empty { font-size: 12.5px; color: var(--text-2); line-height: 1.55; }
 .chat-empty b { display: block; color: var(--text); font-size: 13.5px;
                 font-weight: 600; letter-spacing: -.01em; margin-bottom: 5px; }
@@ -1434,6 +1462,24 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
      because a note typed at an idle agent must not silently start a run
      (docs/research/PANEL-CHAT-DESIGN-2026-12.md §11.2). -->
 <section class="view" data-view="chat" id="view_chat" role="tabpanel" aria-labelledby="seg_chat">
+  <!-- WHICH conversation, and the way to another one. A row rather than two
+       more icons in the header: the header is one line carrying what the
+       agent is DOING, and a chat picker there would be a second thing
+       competing for the same glance. -->
+  <div class="chat-bar">
+    <button class="chat-pick" id="chat_pick" aria-expanded="false"
+            aria-controls="chat_list" title="Switch conversation">
+      <span id="chat_name">New chat</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button class="btn-mini" id="chat_new" title="Start a new conversation">New</button>
+  </div>
+  <!-- The list REPLACES the conversation rather than floating over it, the
+       same choice the Setup sheet made and for the same reason: at 400px an
+       overlay with the panel showing round its edges is just a smaller
+       panel. -->
+  <ul class="chat-list" id="chat_list" hidden></ul>
   <div class="scroll" id="chat_scroll">
     <div class="wrap">
       <p class="chat-empty" id="chat_empty">

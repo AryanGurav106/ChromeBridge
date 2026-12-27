@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1833 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1849 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1833 checks, ~183s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1849 checks, ~190s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13298,6 +13298,129 @@ granted in the side panel is refused with the same message the agent gets.
     arms as controls**; PNL14/PNL15 are documented as a mutually-controlling
     pair, because the old layout has no view to default to and so can supply no
     cross-arm control for view memory.
+
+142. **CHATS ARE REAL SESSIONS NOW, AND THE ONE THING THE WHOLE DESIGN RESTS
+    ON WAS MEASURED BEFORE ANYTHING WAS BUILT ON IT.** The ask was a chat list
+    "with compacting and stuff", and an assumption worth correcting came with
+    it: that the panel attaches to the Claude Code session running in the
+    terminal. **It cannot, and that is structural.** MCP sampling is the only
+    mechanism by which a server could ask its client to run a turn, and it was
+    re-measured live on the owner's own bridge rather than recalled from #137:
+    `sampling: null`, `client_sampling: false`. Even where it is offered a
+    sampling call carries no tool access, so the agent on the other end could
+    not touch the browser, which is the entire point. Nothing else lets a tool
+    provider push a turn into its client's conversation — #69's one-way arrow.
+    That is why the panel spawns a child, and no amount of UI changes it.
+
+    **SO THE ECOSYSTEM LINK RUNS THE OTHER WAY, and that is better than what
+    was asked for.** The panel cannot join the terminal; the terminal can join
+    the panel. `--no-session-persistence` is REVERSED, so every panel chat is
+    a real session with a real id and `claude --resume` in a terminal lists
+    browser conversations beside coding ones.
+
+    **THE MEASUREMENT, with TWO SEPARATE PROCESSES because that is the real
+    case** — the first child is dead by the time the second starts, so a
+    same-process check would prove nothing:
+
+        turn 1              session_id=28664e5c-…   result='OK'
+        turn 2, NEW process, --resume 28664e5c-…    result='ZEBRA-281B0C'
+
+    The token was stated once in process 1 and never restated. Without that
+    result, "reopen an old chat" could only ever replay text at the user while
+    a fresh agent read it for the first time — a weaker feature, and one the
+    panel would have to SAY rather than imply.
+
+    **THE SAME PROBE ANSWERED A SECOND QUESTION NOBODY ASKED IT.** Its frame
+    census came back `['assistant', 'rate_limit_event', 'result/success',
+    'system/hook_response', 'system/hook_started', 'system/init']` — **three
+    of six kinds on a trivial turn were ones the reader does not handle**. So
+    the frame set is OPEN, and a compaction boundary would have been dropped
+    exactly the same way, silently. The compact branch therefore matches on the
+    subtype CONTAINING "compact" rather than on a name someone guessed: a
+    boundary we fail to recognise is a conversation that loses its early half
+    with nothing in the transcript saying so. Compaction itself needs no flag
+    — `--autocompact` defaults to `auto`.
+
+    **THE ARCHIVE IS THE WORKER'S AND THE PANEL RENDERS IT**, which is the same
+    single-writer rule the transcript and the steer queue already follow. Each
+    entry carries `{id, session_id, title, started, last, msgs}`; the title is
+    what the PERSON said first, because a title that costs a model turn costs
+    3.6 seconds (#38). **`CHATS_MAX` is arithmetic rather than a number someone
+    liked**: `chrome.storage.local` is 10 MB, this manifest does not request
+    `unlimitedStorage`, a full chat is ~120 KB, so twenty is ~2.4 MB and leaves
+    the permission table and action log room. The cap never evicts the ACTIVE
+    chat, because a cap that deletes the conversation you are typing into is
+    not a cap.
+
+    **THE MIGRATION EXISTS BECAUSE THE ALTERNATIVE IS DELETING SOMEONE'S
+    HISTORY TO SHIP A HISTORY FEATURE.** A profile that used the panel before
+    the list has one conversation in `bridge_chat` and no archive; it becomes
+    the first entry, with **no session id, and the row says `read only, cannot
+    resume`**. Its child ran under `--no-session-persistence` and there is
+    genuinely nothing to resume — claiming otherwise is the one thing that row
+    must not do. CA3 decides it in the worker and CL5 renders it.
+
+    **THE LIVE BUG THE OWNER HIT IS THE BEST ARGUMENT FOR #87, and it was
+    MINE.** They reported two chats sharing one history. `sw_info` named it
+    without a single guess: `extension_code_changed_since_worker_start:
+    ["extension/panel.js"]` but `server_code_changed_since_start:
+    ["mcp_server.py", "core/chat/session.py"]`. They had reloaded the
+    extension and not reconnected the server, so the NEW `background.js` was
+    archiving the conversation and sending `chat_open` to an OLD
+    `mcp_server.py` that has never heard of that event and drops it. The panel
+    drew two chats over ONE child that had never been restarted, carrying the
+    whole previous conversation in its memory — their own transcript shows the
+    agent saying it has "this whole chat". **A feature split across two
+    processes is half-deployable, and only a detector that reads BOTH halves
+    finds that in one call.**
+
+    **ONE EXISTING CHECK REWRITTEN RATHER THAN DELETED, and it is the
+    interesting kind.** CH8 asserted *"the panel's transcript is the only copy
+    — the child does not write to ~/.claude"*, which is now false ON PURPOSE.
+    Deleting it would leave a privacy-relevant reversal unguarded. It asserts
+    the new decision AND its other half — persisted, and `--resume` reachable
+    — because persisting a conversation nothing can reopen is exactly the
+    half-contract the deleted flag's own comment warned about. CH8b is the
+    control that an ordinary new chat carries no `--resume` and starts clean.
+
+    **FOUR OF MY OWN CHECKS CRASHED RATHER THAN FAILED, in one sitting, hours
+    after writing #141's note about doing precisely that.** `inner_text()` on
+    a zero-match locator waits out 30 seconds and throws, so the ablated arm
+    died and CL2 onward reported NOTHING — untested reading as unbroken. Then
+    `titles[0]` on an empty list took CL5–CL10 down the same way. Then
+    `sandbox.__storage` (the PANEL harness's name) and `sandbox._chat` (a
+    module-local that is not on the sandbox) each killed `test_ops.js`. A
+    guarded `text()`/`rows_text()` pair now matches the existing `tap()` and
+    `attr()`, and the worker checks read through **storage**, which is both
+    observable and the real contract.
+
+    **AND ONE OF MY CHECKS WAS LABELLED A CONTROL AND WAS NOT.** CL6 FAILS in
+    the ablated arm, because with no rows there is nothing to be unmarked — the
+    same relabel #114 had to make. CL5 and CL6 are a MUTUALLY-CONTROLLING PAIR
+    instead, and that was demonstrated rather than asserted: **ablating the
+    renderer to mark every row unresumable passes CL5 and fails CL6**, which
+    is the implementation the pair exists to catch.
+
+    **Two structural fixes fell out of testing rather than designing.**
+    `_chatId` read `self.crypto`, which THROWS in the `node:vm` the op router
+    is tested in — the same reasoning `_isInstalledExtension` already carries,
+    that a function assuming a browser global is one no check can reach. And
+    `clear_chat`'s logic lived inside its own message handler, so nothing could
+    drive it; extracted as `clearChat()`, which is #30's lesson about
+    `_content_rows` being untestable for its entire life. Clearing now empties
+    the ARCHIVE entry too — without that, Clear emptied the view while the list
+    kept the conversation, and switching away and back brought it back.
+
+    **NOT VERIFIED: none of this has been driven end to end in the owner's
+    browser yet.** The resume measurement is real and the suites are green, but
+    a chat created, switched away from, and genuinely resumed with its memory
+    intact is a live pass that has not been run.
+
+    Suites: 1,849 checks across 24. New — CL1–CL10 in `test_panel.py` (8 of 10
+    FAIL against the pre-change extension; CL1 and CL10 pass in both arms as
+    controls), CA1–CA5 in `test_ops.js` (migration, title provenance, the
+    unresumable mark, and that Clear empties both copies), CH8 rewritten with
+    CH8b as its control.
 
 ## Debugging starting points
 

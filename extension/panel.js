@@ -769,6 +769,78 @@ let chatBusy = false;
 // Running cost of this conversation. Mirrors the worker's copy, like the two
 // above -- the panel never computes it, it only shows what it was told.
 let chatSpend = 0;
+// The archive, mirrored from storage like everything else here: background.js
+// is the only writer. `chatCur` names which entry the transcript above
+// belongs to.
+let chats = [];
+let chatCur = null;
+
+// EVERY string in here comes from a page the agent read, so every one goes in
+// through textContent -- the same rule as the transcript, and the reason is
+// the same: this document has extension privileges.
+function renderChatList() {
+  const ul = $("chat_list");
+  if (!ul) return;
+  ul.textContent = "";
+  const open = $("chat_pick") && $("chat_pick").getAttribute("aria-expanded") === "true";
+  ul.hidden = !open;
+  const sc = $("chat_scroll");
+  if (sc) sc.hidden = open;
+  const cur = chats.find((c) => c && c.id === chatCur);
+  // DERIVE IT when there is no archive entry yet. The worker writes the entry
+  // on the first message and migrates an older profile's single conversation
+  // on load, so there is a window -- and on a transcript that plainly has
+  // content, a header reading "New chat" is simply wrong. Same rule the
+  // worker uses: the first thing the PERSON said.
+  let name = cur && cur.title;
+  if (!name) {
+    const f = chatMsgs.find((m) => m && m.role === "user" && m.text);
+    const t = String((f && f.text) || "").replace(/\s+/g, " ").trim();
+    name = t ? (t.length > 60 ? t.slice(0, 59) + "\u2026" : t) : "New chat";
+  }
+  $("chat_name").textContent = name;
+  if (!open) return;
+  if (!chats.length) {
+    const li = document.createElement("li");
+    li.className = "none";
+    li.textContent = "No past conversations yet.";
+    ul.appendChild(li);
+    return;
+  }
+  // Most recent first: a list ordered by when you last spoke is the order you
+  // will look for something in.
+  for (const c of chats.slice().sort((a, b) => (b.last || 0) - (a.last || 0))) {
+    const li = document.createElement("li");
+    if (c.id === chatCur) li.className = "is-cur";
+    const t = document.createElement("div");
+    t.className = "t";
+    const b = document.createElement("b");
+    b.textContent = c.title || "New chat";
+    const sub = document.createElement("span");
+    // A chat with no session id cannot be resumed -- it predates persisted
+    // sessions. It opens and reads fine; what it cannot do is have the agent
+    // remember it, and claiming otherwise is the one thing this row must not
+    // do.
+    sub.textContent = relTime(c.last || c.started || 0)
+      + (c.session_id ? "" : " · read only, cannot resume");
+    t.appendChild(b); t.appendChild(sub);
+    const x = document.createElement("button");
+    x.className = "x";
+    x.textContent = "\u00d7";
+    x.title = "Delete this conversation";
+    x.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      try { await chrome.runtime.sendMessage({ kind: "delete_chat", id: c.id }); } catch (e) {}
+    });
+    li.addEventListener("click", async () => {
+      try { await chrome.runtime.sendMessage({ kind: "open_chat", id: c.id }); } catch (e) {}
+      $("chat_pick").setAttribute("aria-expanded", "false");
+      renderChatList();
+    });
+    li.appendChild(t); li.appendChild(x);
+    ul.appendChild(li);
+  }
+}
 
 function renderChat() {
   const log = $("chat_log");
@@ -879,6 +951,7 @@ async function sendChat() {
     "bridge_host", "bridge_port", "bridge_token",
     "bridge_status", "bridge_last_action", "bridge_action_log", "bridge_steer",
     "bridge_chat", "bridge_chat_busy", "bridge_chat_spend",
+    "bridge_chats", "bridge_chat_cur",
     PERM_KEY, PAUSE_KEY, PENDING_KEY, DEBUG_BLOCK_KEY, OVERLAY_KEY,
   ]);
   // ABSENT MEANS ON. The overlay is the visible half of "you can see what it is
@@ -903,6 +976,9 @@ async function sendChat() {
   chatMsgs = Array.isArray(saved.bridge_chat) ? saved.bridge_chat : [];
   chatBusy = !!saved.bridge_chat_busy;
   chatSpend = Number(saved.bridge_chat_spend) || 0;
+  chats = Array.isArray(saved.bridge_chats) ? saved.bridge_chats : [];
+  chatCur = saved.bridge_chat_cur || null;
+  renderChatList();
   renderChat();
   paintAction(saved.bridge_last_action);
   paintStatus(saved.bridge_status);
@@ -1011,6 +1087,19 @@ $("chat_stop").addEventListener("click", async () => {
   try { await chrome.runtime.sendMessage({ kind: "stop_chat" }); } catch (e) {}
 });
 
+$("chat_pick").addEventListener("click", () => {
+  const b = $("chat_pick");
+  b.setAttribute("aria-expanded",
+    b.getAttribute("aria-expanded") === "true" ? "false" : "true");
+  renderChatList();
+});
+
+$("chat_new").addEventListener("click", async () => {
+  try { await chrome.runtime.sendMessage({ kind: "new_chat" }); } catch (e) {}
+  $("chat_pick").setAttribute("aria-expanded", "false");
+  renderChatList();
+});
+
 $("clear_chat").addEventListener("click", async () => {
   try { await chrome.runtime.sendMessage({ kind: "clear_chat" }); } catch (e) {}
   chatMsgs = [];
@@ -1094,6 +1183,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (changes.bridge_chat_spend)
       chatSpend = Number(changes.bridge_chat_spend.newValue) || 0;
     renderChat();
+  }
+  // The ARCHIVE is its own key pair and changes without the transcript doing
+  // so -- a title settling, a session id arriving, another chat deleted --
+  // so it cannot ride the block above or the list silently goes stale.
+  if (changes.bridge_chats || changes.bridge_chat_cur) {
+    if (changes.bridge_chats)
+      chats = Array.isArray(changes.bridge_chats.newValue)
+        ? changes.bridge_chats.newValue : [];
+    if (changes.bridge_chat_cur) chatCur = changes.bridge_chat_cur.newValue || null;
+    renderChatList();
   }
   // The gate writes bridge_pending_origin the moment it refuses an op, and the
   // panel is usually already open when that happens — this is what turns a

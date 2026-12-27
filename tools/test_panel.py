@@ -96,6 +96,20 @@ async def main():
     # Same reason as `tap`: get_attribute on a locator matching NOTHING waits
     # out the timeout and throws, which ends the run instead of failing a
     # check.
+    async def text(pg, sel):
+        if await pg.locator(sel).count() == 0:
+            return None
+        try:
+            return (await pg.locator(sel).first.inner_text()).strip()
+        except Exception:
+            return None
+
+    async def rows_text(loc):
+        try:
+            return await loc.all_inner_texts()
+        except Exception:
+            return []
+
     async def attr(pg, sel, name):
         if await pg.locator(sel).count() == 0:
             return None
@@ -649,6 +663,113 @@ async def main():
               "the product behind its own settings",
               await pT.locator("#token").is_hidden())
         await pT.close()
+
+        # ---- the chat LIST --------------------------------------------------
+        # Until now the panel held ONE conversation in one storage slot, so
+        # "where did my history go" had no answer and no list to look in. The
+        # archive is the worker's; this document renders it. The claim that
+        # matters most is NOT that the list renders -- it is that a chat which
+        # CANNOT be resumed says so, because the whole value of a session id
+        # is the difference between the agent remembering a conversation and
+        # merely being shown one.
+        CHATS = ("window.__storage.bridge_chat_cur = 'c2';"
+                 "window.__storage.bridge_chats = ["
+                 "{id:'c1', session_id:null, title:'oldest, pre-sessions',"
+                 " started:Date.now()-864e5, last:Date.now()-864e5, msgs:[], legacy:true},"
+                 "{id:'c2', session_id:'sid-bb', title:'newest and current',"
+                 " started:Date.now()-7200e3, last:Date.now()-120e3, msgs:[]},"
+                 "{id:'c3', session_id:'sid-cc', title:'middle one',"
+                 " started:Date.now()-3600e3, last:Date.now()-3600e3, msgs:[]}];")
+        pL, eL = await panel(CHATS)
+        check("CL1 CONTROL: with the picker shut the conversation is on screen "
+              "and the list is not — the list REPLACES it, so a bug that left "
+              "both visible would look fine in a screenshot of either",
+              await pL.locator("#chat_list").is_hidden()
+              and not await pL.locator("#chat_scroll").is_hidden())
+        check("CL2 the header names the CURRENT conversation, not the newest "
+              "or the first",
+              await text(pL, "#chat_name") == "newest and current",
+              str(await text(pL, "#chat_name")))
+        await tap(pL, "#chat_pick")
+        await pL.wait_for_timeout(200)
+        rows = pL.locator("#chat_list li")
+        check("CL3 every stored conversation is listed", await rows.count() == 3,
+              str(await rows.count()))
+        titles = [t.strip().split("\n")[0] for t in await rows_text(rows)]
+        # Indexed only after a length test: with no rows this is the empty
+        # list, and `titles[0]` would raise and take CL5-CL10 down with it.
+        check("CL4 most recently spoken-in first, which is the order you look "
+              "for one in",
+              len(titles) == 3 and titles[0] == "newest and current"
+              and titles[-1] == "oldest, pre-sessions", str(titles))
+        # THE ONE CLAIM THAT MUST NOT BE WRONG.
+        legacy = [t for t in await rows_text(rows) if "pre-sessions" in t]
+        check("CL5 a conversation with no session id is marked as unresumable "
+              "— it predates persisted sessions, so opening it can show the "
+              "text and can NOT give the agent back its memory of it",
+              bool(legacy) and "cannot resume" in legacy[0], str(legacy))
+        live = [t for t in await rows_text(rows) if "middle one" in t]
+        # NOT A CONTROL, and labelling it one would be wrong: it FAILS in the
+        # ablated arm, because with no rows at all there is nothing to be
+        # unmarked. CL5 and CL6 are a MUTUALLY-CONTROLLING PAIR instead --
+        # marking every row passes CL5 and fails this; marking none passes
+        # this and fails CL5. Neither alone says anything. Same shape as
+        # PNL14/PNL15, and for the same reason: the pre-change panel has no
+        # list, so no cross-arm control over its rows can exist.
+        check("CL6 a conversation that CAN be resumed carries no such mark",
+              bool(live) and "cannot resume" not in live[0], str(live))
+        # Driven, not read off the markup: the defect that matters is a row
+        # that looks right and is wired to nothing.
+        if await rows.count() > 2:
+            await rows.nth(2).click()
+        await pL.wait_for_timeout(200)
+        opens = await pL.evaluate(
+            "() => (window.__sent || []).filter(m => m.kind === 'open_chat')")
+        check("CL7 clicking a row asks the WORKER to open that conversation — "
+              "the panel never switches the agent itself",
+              len(opens) == 1 and opens[0].get("id") == "c1", str(opens))
+        await pL.close()
+
+        pN, _ = await panel(CHATS)
+        await tap(pN, "#chat_new")
+        await pN.wait_for_timeout(200)
+        news = await pN.evaluate(
+            "() => (window.__sent || []).filter(m => m.kind === 'new_chat').length")
+        check("CL8 New starts a fresh conversation through the worker", news == 1,
+              f"sent={news}")
+        await pN.close()
+
+        pD, _ = await panel(CHATS)
+        await tap(pD, "#chat_pick")
+        await pD.wait_for_timeout(200)
+        await tap(pD, "#chat_list li .x")
+        await pD.wait_for_timeout(200)
+        dels = await pD.evaluate(
+            "() => (window.__sent || []).filter(m => m.kind === 'delete_chat')")
+        also_opened = await pD.evaluate(
+            "() => (window.__sent || []).filter(m => m.kind === 'open_chat').length")
+        check("CL9 the delete control deletes and does NOT also open the row it "
+              "sits on — the click must not reach the row behind it",
+              len(dels) == 1 and also_opened == 0,
+              f"del={dels} opened={also_opened}")
+        await pD.close()
+
+        # A TITLE IS TEXT THE AGENT READ OFF A PAGE, carried into a document
+        # with extension privileges. Same rule and same reason as PN25.
+        XSS = ("window.__storage.bridge_chat_cur = 'x1';"
+               "window.__storage.bridge_chats = [{id:'x1', session_id:'s',"
+               " title:'<img src=x onerror=\"window.__XSS2=1\">pwn',"
+               " started:Date.now(), last:Date.now(), msgs:[]}];")
+        pX, _ = await panel(XSS)
+        await tap(pX, "#chat_pick")
+        await pX.wait_for_timeout(250)
+        xss2 = await pX.evaluate("() => window.__XSS2 === 1")
+        imgs2 = await pX.evaluate(
+            "() => document.querySelectorAll('#chat_list img, #chat_name img').length")
+        check("CL10 a conversation title goes in as textContent — a title is "
+              "page text the agent read, and this document is privileged",
+              xss2 is False and imgs2 == 0, f"xss={xss2} imgs={imgs2}")
+        await pX.close()
 
         await b.close()
 

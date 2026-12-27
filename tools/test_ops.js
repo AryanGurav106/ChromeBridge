@@ -499,6 +499,66 @@ const FIELDS3 = () => ([
       wsMock.readyState = open;
     }
 
+    // ---- the chat ARCHIVE ------------------------------------------------
+    // The worker owns the list; the panel renders it. These are the two
+    // properties a user notices if they are wrong: a conversation that
+    // disappears on upgrade, and one that comes back after being cleared.
+    {
+      const _has = typeof sandbox.switchChat === "function";
+      // MIGRATION. A profile that used the panel before chats were a list has
+      // a transcript in `bridge_chat` and no archive. Dropping it on upgrade
+      // would delete the user's history in order to ship a history feature.
+      state.storage.bridge_chat = [
+        { id: "m1", role: "user", text: "the first thing I ever asked", ts: 1000 },
+        { id: "m2", role: "assistant", text: "an answer", ts: 2000 },
+      ];
+      delete state.storage.bridge_chats;
+      delete state.storage.bridge_chat_cur;
+      sandbox._chatLoaded = false;
+      const res = _has ? await sandbox.switchChat(null) : null;
+      const arch = state.storage.bridge_chats || [];
+      const old = arch.find((c) => (c.msgs || []).length === 2);
+      check("CA1 an upgrade keeps the conversation that was already there, as "
+            + "the first archive entry",
+            !!old, JSON.stringify(arch).slice(0, 140));
+      check("CA2 ...titled from what the PERSON asked, not from the reply",
+            !!old && old.title === "the first thing I ever asked",
+            old ? String(old.title) : "none");
+      // The one claim the panel must not get wrong, decided HERE: a migrated
+      // chat has no session id, so it can be read and cannot be resumed.
+      check("CA3 ...and marked unresumable, because its child ran before "
+            + "sessions were persisted and there is nothing to --resume",
+            !!old && old.session_id == null && old.legacy === true,
+            old ? JSON.stringify(old).slice(0, 90) : "none");
+      // READ THROUGH STORAGE, never through module locals: `_chat` and
+      // `_chats` are `let`s inside background.js and are not on the sandbox,
+      // so `sandbox._chat.length` is a TypeError that kills the run and makes
+      // every later check report nothing. Storage is also the real contract --
+      // it is what the panel renders from.
+      const liveNow = state.storage.bridge_chat || [];
+      check("CA4 New leaves the live transcript empty without touching the "
+            + "archived one",
+            !!res && res.ok === true && liveNow.length === 0
+            && (old ? old.msgs.length === 2 : false),
+            JSON.stringify({ ok: res && res.ok, live: liveNow.length,
+                             archived: old ? old.msgs.length : null }));
+
+      // CLEAR must empty BOTH, or it empties the view while the list keeps
+      // the conversation -- switch away and back and it returns. Driven
+      // through the real message handler rather than by poking internals.
+      const curId = (state.storage.bridge_chats[0] || {}).id;
+      await sandbox.switchChat(curId);
+      await sandbox._chatPush(
+        { id: "q1", role: "user", text: "something to clear", ts: Date.now() });
+      await sandbox.clearChat();
+      const archNow = state.storage.bridge_chats || [];
+      const curEntry = archNow.find((c) => c.id === state.storage.bridge_chat_cur);
+      check("CA5 clearing empties the ARCHIVE entry too, so the conversation "
+            + "cannot come back by switching away and back",
+            !!curEntry && (curEntry.msgs || []).length === 0,
+            curEntry ? JSON.stringify(curEntry.msgs).slice(0, 80) : "no entry");
+    }
+
     check("SM1 a panel broadcast with nobody listening leaves no uncaught rejection",
             seen.length === 0, seen.join(" | ") || "none");
     }

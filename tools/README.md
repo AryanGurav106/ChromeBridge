@@ -21,7 +21,7 @@ Two kinds of thing live here, and the difference matters:
   --------------------------------------------------
   delta       unit     PASS        3.3s  10/10
   ...
-  24 passed, 0 failed, 0 skipped of 24 suite(s); 1833 checks; 183s
+  24 passed, 0 failed, 0 skipped of 24 suite(s); 1849 checks; 190s
   ALL GREEN
 ```
 
