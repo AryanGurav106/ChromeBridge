@@ -88,6 +88,21 @@ FAKE = textwrap.dedent('''
                 fh.write(line)
         if mode == "hang":
             continue          # a turn that never finishes, so _busy stays set
+        if mode == "toolfail":
+            # What the child really sends back for a tool that failed: a USER
+            # frame carrying a tool_result with is_error. Followed by a result
+            # that reports a cost, because both land on the same turn.
+            sys.stdout.write(json.dumps({"type":"user","message":{"content":[
+                {"type":"tool_result","is_error":True,
+                 "content":[{"type":"text","text":"Permission required: not allowed on https://x.test"}]}]}}) + "\\n")
+            sys.stdout.write(json.dumps({"type":"user","message":{"content":[
+                {"type":"tool_result","is_error":False,
+                 "content":[{"type":"text","text":"a 40kb page listing nobody wants in the chat"}]}]}}) + "\\n")
+            sys.stdout.write(json.dumps({"type":"result","result":"done",
+                                         "is_error":False,
+                                         "total_cost_usd":0.0275}) + "\\n")
+            sys.stdout.flush()
+            continue
         if mode == "die":
             sys.exit(3)
         if mode == "resultonly":
@@ -452,6 +467,30 @@ async def main():
     await s2.start()
     first = await s2.send("one")
     second = await s2.send("two")
+    # ---- a failed tool is said WHEN it fails, and the turn reports its cost
+    gotF, _ = await run_child("toolfail")
+    _terr = [e for e in gotF if e["kind"] == "tool_error"]
+    _cost = [e for e in gotF if e["kind"] == "cost"]
+    check("CH36 a tool that FAILED is reported as it happens, so a gate refusal "
+          "mid-turn is readable before the turn ends",
+          len(_terr) == 1 and "Permission required" in _terr[0]["text"],
+          str([e["kind"] for e in gotF]))
+    check("CH37 CONTROL a SUCCESSFUL tool result is NOT printed — it is the "
+          "whole page listing, and it would drown the conversation",
+          not any("40kb page listing" in str(e.get("text", "")) for e in gotF))
+    check("CH38 the turn reports what it cost, because a panel chat is far "
+          "easier to start than a terminal session",
+          len(_cost) == 1 and abs(_cost[0]["turn_usd"] - 0.0275) < 1e-9
+          and abs(_cost[0]["total_usd"] - 0.0275) < 1e-9,
+          str(_cost))
+
+    gotN, _ = await run_child("normal")
+    check("CH39 CONTROL a turn that reports NO cost emits no cost line — a "
+          "confident $0.00 that really means 'unknown' is the direction this "
+          "codebase refuses everywhere else",
+          not any(e["kind"] == "cost" for e in gotN),
+          str([e["kind"] for e in gotN]))
+
     # ---- Stop: interrupt the turn, KEEP the conversation --------------------
     # Asserted from the frame the CHILD received, not from our return value.
     log = ROOT / "temp" / "chat_irq_log.jsonl"

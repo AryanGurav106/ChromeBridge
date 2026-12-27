@@ -967,6 +967,13 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
                        border-color: var(--acc-line); color: var(--text); }
 .chat-log li.is-assistant { align-self: flex-start; background: var(--fill);
                             color: var(--text); }
+/* A tool that FAILED. Dimmer than an error message and aligned with the other
+   tool lines, because it is the same kind of fact -- what the agent did -- and
+   not the agent speaking. Warn rather than bad: the turn may still recover. */
+.chat-log li.is-tool_error { align-self: flex-start; background: transparent;
+                             border-color: var(--warn-line, var(--line-2));
+                             color: var(--warn); font-family: var(--mono);
+                             font-size: 11px; }
 .chat-log li.is-error { align-self: flex-start; background: var(--bad-tint);
                         border-color: var(--bad-line); color: var(--bad); }
 /* A tool line is not speech, so it does not get a bubble: it is the same
@@ -1193,6 +1200,7 @@ textarea:focus { border-color: var(--line-hi); outline: none; box-shadow: 0 0 0 
       <div class="steer-foot">
         <button class="btn-primary" id="chat_send">Ask</button>
         <span class="steer-when" id="chat_when">Runs on the Claude Code session that owns this bridge.</span>
+        <span class="steer-when" id="chat_spend" hidden></span>
       </div>
     </div>
   </details>

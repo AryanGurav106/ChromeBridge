@@ -250,6 +250,36 @@ async def main():
         # claiming something nobody told it.
         check("PN35 CONTROL: Stop does not clear the working line by itself",
               await p4.locator("#chat_busy").is_visible())
+
+        # A FAILED TOOL AND WHAT THE TURN COST. Both seeded, both rendered by
+        # the same path a live event takes.
+        p6, e6 = await fresh(
+            'window.__storage.bridge_chat = ['
+            '{id:"1", role:"user", text:"open the admin page", ts:Date.now()},'
+            '{id:"2", role:"tool", text:"navigate https://admin.test", ts:Date.now()},'
+            '{id:"3", role:"tool_error",'
+            ' text:"Permission required: not allowed on https://admin.test", ts:Date.now()}'
+            '];'
+            'window.__storage.bridge_chat_spend = 0.0825;')
+        check("PN36 a FAILED tool is rendered as its own kind, not as the agent "
+              "speaking — a gate refusal that reads like prose is a refusal "
+              "nobody acts on",
+              await p6.locator("#chat_log li.is-tool_error").count() == 1
+              and await p6.locator("#chat_log li.is-assistant").count() == 0,
+              f"err={await p6.locator('#chat_log li.is-tool_error').count()} "
+              f"asst={await p6.locator('#chat_log li.is-assistant').count()}")
+        check("PN37 what the conversation has cost is on screen, because a panel "
+              "chat is far easier to start than a terminal session",
+              await p6.locator("#chat_spend").is_visible()
+              and "0.08" in (await p6.locator("#chat_spend").inner_text()),
+              await p6.locator("#chat_spend").inner_text())
+        await p6.close()
+
+        p7, e7 = await fresh("window.__storage.bridge_chat = [];")
+        check("PN38 CONTROL: a chat that has cost nothing shows no figure — "
+              "'$0.00' reads as a measurement when it means 'nothing yet'",
+              await p7.locator("#chat_spend").is_hidden())
+        await p7.close()
         await p4.close()
 
         # CONTROLS. Without these, "always show the log" and "always show the

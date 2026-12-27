@@ -2041,7 +2041,13 @@ Item 24's chat is built (`core/chat/session.py`, the hub wiring in
 `mcp_server.py`, `chat_emit` in `background.js`, the Ask Claude card). These are
 the edges, each with its evidence rather than a worry.
 
-1. **One chat per hub, and it is not addressed.** Item 24.3 said addressing a
+1. **One chat per hub, and it is not addressed.** **The PANEL NO LONGER
+   LIES ABOUT IT (2026-12-27, #140):** a steering note is broadcast to
+   every client, and the footer promised it reached "Claude", singular.
+   With a chat live it now says it goes to every session on this browser.
+   ROUTING BY TARGET IS STILL NOT BUILT, and the reason is not effort:
+   there is no contention number (see 24), so it would be a five-layer
+   change -- handshake, attach, hub, panel -- built on an assumption. Item 24.3 said addressing a
    steering note belongs with the chat UI. It still does: the hub broadcasts
    `user_note` to every controller, and the chat is now one of them, so a note
    typed in the panel reaches the chat child AND every terminal session. The
@@ -2065,11 +2071,24 @@ the edges, each with its evidence rather than a worry.
    resume. There is STILL deliberately no turn timeout: any number there would
    be chosen rather than measured, and the honest control is a user action,
    which now exists.
-4. **The tool line names the tool, not the outcome.** `→ navigate <url>` says
+4. ~~**The tool line names the tool, not the outcome.**~~ **BUILT 2026-12-27
+   (#140).** A tool_result with `is_error` is now said WHEN it happens, as its
+   own `tool_error` kind that the panel renders distinctly -- a gate refusal
+   mid-turn is readable before the turn ends, which matters because the person
+   reading it is the only one who can grant the origin. ONLY failures: a
+   successful result is the whole page listing. The original text follows.
+   **The tool line names the tool, not the outcome.** `→ navigate <url>` says
    what was attempted. A refusal shows only when the agent mentions it, so a
    gate refusal mid-turn is visible in prose and not in the feed. The Activity
    card next to it does carry every op, which is why this was not chased.
-5. **Nothing measures what a chat turn COSTS.** Each turn is a full model
+5. ~~**Nothing measures what a chat turn COSTS.**~~ **BUILT 2026-12-27
+   (#140).** The `result` frame already carried `total_cost_usd` and it was
+   being discarded -- measured at **$0.0275 for a one-word reply**, because the
+   system prompt and tool schemas are cache-creation on turn 1. Shown as a
+   running total per conversation, cleared with the transcript, and NOT
+   synthesised: a child that reports no cost shows no figure rather than a
+   confident $0.00 that really means unknown. The original text follows.
+   **Nothing measures what a chat turn COSTS.** Each turn is a full model
    session on the user's subscription, and there is no counter anywhere. A
    panel chat is much easier to start than a terminal session, which is exactly
    why the number would be worth having, and it does not exist.

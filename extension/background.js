@@ -262,14 +262,19 @@ let _chatLoaded = false;
 // state, not history: a `done` that arrives after the panel was closed must
 // still clear it, and a list of messages cannot express "nothing is happening".
 let _chatBusy = false;
+// Running cost of this conversation, in USD. Persisted with the transcript
+// because both ends are disposable (see _loadChat).
+let _chatSpend = 0;
 
 async function _loadChat() {
   if (_chatLoaded) return;
   _chatLoaded = true;
   try {
-    const s = await chrome.storage.local.get(["bridge_chat", "bridge_chat_busy"]);
+    const s = await chrome.storage.local.get(
+      ["bridge_chat", "bridge_chat_busy", "bridge_chat_spend"]);
     if (Array.isArray(s.bridge_chat)) _chat = s.bridge_chat.slice(-CHAT_MAX);
     _chatBusy = !!s.bridge_chat_busy;
+    _chatSpend = Number(s.bridge_chat_spend) || 0;
   } catch (e) {}
 }
 
@@ -277,6 +282,7 @@ async function _saveChat() {
   try {
     await chrome.storage.local.set({
       bridge_chat: _chat, bridge_chat_busy: _chatBusy,
+      bridge_chat_spend: _chatSpend,
     });
   } catch (e) {}
 }
@@ -16531,6 +16537,16 @@ async function handleOp({ id, op, params }) {
           result = { ok: true };
           break;
         }
+        // COST IS STATE, NOT HISTORY -- the same argument as `done` above. A
+        // running total belongs in one place that is always current; as a
+        // message it would be a line per turn saying a number that the line
+        // below it supersedes.
+        if (_kind === "cost") {
+          const _t = Number(params.total_usd);
+          if (isFinite(_t)) { _chatSpend = _t; await _saveChat(); }
+          result = { ok: true };
+          break;
+        }
         const _txt = String(params.text == null ? "" : params.text);
         if (_txt.trim()) {
           await _chatPush({
@@ -18589,6 +18605,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // The flag goes with it. Clearing the transcript while leaving "thinking"
     // set would leave the panel waiting on a turn whose question is gone.
     _chatBusy = false;
+    // The total belongs to the conversation, so Clear clears it too --
+    // a spend figure outliving the chat it describes is just a wrong number.
+    _chatSpend = 0;
     _saveChat()
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));

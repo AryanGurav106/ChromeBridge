@@ -177,6 +177,7 @@ class ChatSession:
         self._busy = False
         self._turns = 0
         self._interrupts = 0
+        self._spend = 0.0
         # Last few stderr lines, so a child that dies at startup can SAY why
         # instead of the panel showing a chat that never answers. #86's lesson
         # about a harness whose child's stderr went to /dev/null.
@@ -352,12 +353,52 @@ class ChatSession:
                         elif b.get("type") == "tool_use":
                             await self._emit({"kind": "tool", "text": _tool_label(b)})
                     continue
+                # A TOOL THAT FAILED, SAID WHEN IT FAILS. The child reports
+                # each result as a `user` frame carrying tool_result blocks,
+                # and this loop ignored them entirely -- so `-> navigate <url>`
+                # scrolled past looking healthy whether it worked or was
+                # refused, and the only sign was prose at the END of the turn.
+                # Watched live: a gate refusal mid-task is exactly the thing
+                # the person needs to read EARLY, because they are the only one
+                # who can grant the origin.
+                # ONLY FAILURES. A successful result is the whole page listing
+                # -- tens of thousands of characters -- and printing it would
+                # drown the conversation it is meant to explain.
+                if t == "user":
+                    for b in (f.get("message") or {}).get("content") or []:
+                        if b.get("type") != "tool_result" or not b.get("is_error"):
+                            continue
+                        c = b.get("content")
+                        if isinstance(c, list):
+                            c = " ".join(str(x.get("text") or "") for x in c
+                                         if isinstance(x, dict))
+                        c = " ".join(str(c or "").split())
+                        if c:
+                            await self._emit({"kind": "tool_error",
+                                              "text": c[:400]})
+                    continue
                 if t == "result":
                     txt = (f.get("result") or "").strip()
                     if not said and txt:
                         await self._emit({"kind": "assistant", "text": txt})
                     if f.get("is_error"):
                         await self._emit({"kind": "error", "text": txt or "the turn failed"})
+                    # WHAT IT COST. A panel chat is far easier to start than
+                    # a terminal session -- that is the whole point of it --
+                    # so spend is invisible in exactly the place it is easiest
+                    # to run up. The child already reports it per turn and we
+                    # were discarding it. MEASURED: a one-word reply came back
+                    # at $0.0275, because the system prompt and tool schemas
+                    # are cache-creation on turn 1.
+                    # NOT SYNTHESISED. A child that reports no cost emits no
+                    # cost line, rather than a confident 0.00 that is really
+                    # "unknown" -- the direction this codebase refuses
+                    # everywhere else.
+                    usd = f.get("total_cost_usd")
+                    if isinstance(usd, (int, float)):
+                        self._spend += float(usd)
+                        await self._emit({"kind": "cost", "turn_usd": float(usd),
+                                          "total_usd": self._spend})
                     self._busy = False
                     said = False
                     await self._emit({"kind": "done"})

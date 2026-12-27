@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1800 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1807 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1800 checks, ~178s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1807 checks, ~178s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13045,6 +13045,71 @@ granted in the side panel is refused with the same message the agent gets.
     added because CH25 asserted only the event KINDS -- the code would otherwise
     have been computed and asserted by nothing, which is the half-contract this
     codebase has deleted five times.
+
+140. **THE PANEL DID NOT TELL YOU ENOUGH WHILE IT WORKED — three fixes, and
+    one of them is a number nobody had looked at.** #139 fixed what the panel
+    LOOKED like; this is what it SAYS. All three came out of `OPEN.md` 24/25
+    and a live four-part task.
+
+    **A TURN COSTS $0.0275 FOR A ONE-WORD REPLY, and we were discarding the
+    figure.** The `result` frame carries `total_cost_usd`, `usage`,
+    `duration_ms` and `permission_denials`; the read loop took `result` and
+    `is_error` and threw the rest away. **Verified before it was promised** —
+    I said the frame "likely" carried usage and then checked rather than
+    shipping on likely. The $0.0275 is cache-creation on turn 1 (system prompt
+    plus tool schemas), which is exactly why the number is worth showing: a
+    panel chat is far easier to start than a terminal session, so spend is
+    invisible in the place it is easiest to run up. Shown as a running total
+    per conversation and cleared WITH the transcript, because a spend figure
+    outliving the chat it describes is just a wrong number. **Not
+    synthesised**: a child reporting no cost shows no figure rather than a
+    confident $0.00 that really means unknown. CH39 is that control.
+
+    **A TOOL THAT FAILED WAS SILENT UNTIL THE END OF THE TURN.** The child
+    reports each result as a `user` frame carrying `tool_result` blocks and the
+    read loop ignored that frame type entirely — so `→ navigate <url>` scrolled
+    past looking identical whether it worked or was refused, and a gate refusal
+    surfaced only as prose after the turn. That is the worst case for this
+    channel, because the person reading the panel is **the only one who can
+    grant the origin**. Now emitted as its own `tool_error` kind the instant it
+    happens. **ONLY failures**, and CH37 is the control: a successful result is
+    the whole page listing, tens of thousands of characters, and printing it
+    would drown the conversation it is meant to explain. The panel renders it
+    as its own class — `tool_error` falling through to "assistant" would make a
+    refusal read as an answer (PN36).
+
+    **A STEERING NOTE GOES TO EVERY CLIENT AND THE FOOTER SAID "Claude",
+    SINGULAR.** True until tonight, false the moment a chat is live. **The
+    routing fix is NOT built and the reason is not effort**: it needs the chat
+    controller to be distinguishable at the handshake, plus attach, hub and
+    panel changes — five layers — and `OPEN.md` 24 is explicit that *nothing
+    measures how often two clients collide*. Building routing for an unmeasured
+    collision is the thing this log keeps warning about. What IS a defect is a
+    message that promises something narrower than what happens, and the panel
+    is the only place that knows a chat exists, so that is where it now says
+    so.
+
+    **A KEY WAS STORED AND NEVER REQUESTED, and a check caught it.** The worker
+    persisted `bridge_chat_spend` and the panel's `storage.local.get` key list
+    did not name it, so `chatSpend` was always 0 — the half-contract this
+    codebase has deleted five times, rebuilt in the same hour I wrote about it.
+    PN37 failed on exactly that.
+
+    **AND I HIT THE HEREDOC-BACKSLASH TRAP THE PROJECT MEMORY EXISTS FOR.** The
+    fake child's new mode went in through a heredoc, so `\n` reached the file
+    as a single backslash and the generated source carried a REAL newline
+    mid-string — three lines of it, and ten checks failed at once including
+    four unrelated ones. The memory says to prefer the Edit tool for anything
+    containing a backslash. The tell was that `textwrap.dedent` stopped
+    dedenting, which only shows up if you compile the generated source rather
+    than reading it.
+
+    Suites: 1807 checks across 24. New — CH36/CH38 (a failed tool is said when
+    it fails; the turn reports its cost) with CH37/CH39 as the controls that
+    stop "print everything" and "always show a number" satisfying them, and
+    PN36/PN37 with PN38 the control that a chat costing nothing shows no
+    figure. Ablated: removing the `user`-frame branch fails CH36, discarding
+    the cost fails CH38, and both controls pass in both arms.
 
 ## Debugging starting points
 

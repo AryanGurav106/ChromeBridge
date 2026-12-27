@@ -672,9 +672,18 @@ async function sendSteer() {
     $("steer_when").textContent = "Could not queue that — try reloading the panel.";
     return;
   }
-  $("steer_when").textContent = res.connected
-    ? "Reaches Claude on its next browser action."
-    : "Bridge is down — saved here, and it goes out on reconnect.";
+  // A NOTE IS BROADCAST, AND SAYING "Claude" SINGULAR WAS FALSE WHENEVER A
+  // CHAT WAS LIVE. The hub sends an event to EVERY attached client, which is
+  // the honest design -- routing it to one means guessing which agent the user
+  // meant -- but the panel was promising something narrower than what happens.
+  // It is the only place that knows a chat exists, so it is the place to say
+  // so. Routing by target is NOT built: see docs/OPEN.md 24.3, and there is no
+  // contention number to build it on.
+  $("steer_when").textContent = !res.connected
+    ? "Bridge is down — saved here, and it goes out on reconnect."
+    : (chatMsgs.length || chatBusy)
+      ? "Goes to every session on this browser — the chat above included."
+      : "Reaches Claude on its next browser action.";
 }
 
 // --------------------------------------------------------------------------
@@ -686,6 +695,9 @@ async function sendSteer() {
 // the panel and the worker end up disagreeing about what was said.
 let chatMsgs = [];
 let chatBusy = false;
+// Running cost of this conversation. Mirrors the worker's copy, like the two
+// above -- the panel never computes it, it only shows what it was told.
+let chatSpend = 0;
 
 function renderChat() {
   const log = $("chat_log");
@@ -695,6 +707,13 @@ function renderChat() {
   log.hidden = !has;
   $("chat_empty").hidden = has;
   $("chat_busy").hidden = !chatBusy;
+  // Only when there is something to say. A chat that has cost nothing yet
+  // shows no figure rather than "$0.00", which reads as a measurement.
+  const _sp = $("chat_spend");
+  if (_sp) {
+    _sp.hidden = !(chatSpend > 0);
+    _sp.textContent = chatSpend > 0 ? "· $" + chatSpend.toFixed(2) + " this chat" : "";
+  }
   // Reset per render: the button disables itself on press, and the next turn
   // must get a live one. Keyed on `chatBusy` because that is the only state in
   // which it is on screen at all.
@@ -702,8 +721,12 @@ function renderChat() {
   if (_sb) { _sb.disabled = false; _sb.textContent = "Stop"; }
   for (const m of chatMsgs) {
     const li = document.createElement("li");
+    // tool_error must NOT fall through to "assistant": a tool that failed is
+    // not the agent speaking, and rendering it as prose is how a gate refusal
+    // reads as an answer.
     const role = m.role === "user" ? "user"
                : m.role === "error" ? "error"
+               : m.role === "tool_error" ? "tool_error"
                : m.role === "tool" ? "tool" : "assistant";
     li.className = "is-" + role;
     // textContent, and here it matters more than anywhere else in this file.
@@ -711,7 +734,9 @@ function renderChat() {
     // body text -- into a document with EXTENSION privileges. Every other
     // untrusted string in this panel already goes in this way; a single
     // innerHTML here would be an XSS hole with the extension behind it.
-    li.textContent = role === "tool" ? "→ " + m.text : m.text;
+    li.textContent = role === "tool" ? "→ " + m.text
+                   : role === "tool_error" ? "✗ " + m.text
+                   : m.text;
     log.appendChild(li);
   }
   // Pin to the newest. A conversation reads bottom-up and a pane that keeps
@@ -749,7 +774,7 @@ async function sendChat() {
   const saved = await chrome.storage.local.get([
     "bridge_host", "bridge_port", "bridge_token",
     "bridge_status", "bridge_last_action", "bridge_action_log", "bridge_steer",
-    "bridge_chat", "bridge_chat_busy",
+    "bridge_chat", "bridge_chat_busy", "bridge_chat_spend",
     PERM_KEY, PAUSE_KEY, PENDING_KEY, DEBUG_BLOCK_KEY, OVERLAY_KEY,
   ]);
   // ABSENT MEANS ON. The overlay is the visible half of "you can see what it is
@@ -773,6 +798,7 @@ async function sendChat() {
   renderSteer();
   chatMsgs = Array.isArray(saved.bridge_chat) ? saved.bridge_chat : [];
   chatBusy = !!saved.bridge_chat_busy;
+  chatSpend = Number(saved.bridge_chat_spend) || 0;
   renderChat();
   paintAction(saved.bridge_last_action);
   paintStatus(saved.bridge_status);
@@ -885,6 +911,7 @@ $("clear_chat").addEventListener("click", async () => {
   try { await chrome.runtime.sendMessage({ kind: "clear_chat" }); } catch (e) {}
   chatMsgs = [];
   chatBusy = false;
+  chatSpend = 0;
   renderChat();
 });
 
@@ -960,6 +987,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
         ? changes.bridge_chat.newValue : [];
     }
     if (changes.bridge_chat_busy) chatBusy = !!changes.bridge_chat_busy.newValue;
+    if (changes.bridge_chat_spend)
+      chatSpend = Number(changes.bridge_chat_spend.newValue) || 0;
     renderChat();
   }
   // The gate writes bridge_pending_origin the moment it refuses an op, and the
