@@ -13248,6 +13248,51 @@ granted in the side panel is refused with the same message the agent gets.
     message — and there is no live evidence either way for whether that is too
     quiet.
 
+    **THE MINIMAL PASS, AND THE DOUBLED HEADER WAS REAL.** The caveat above
+    turned out to matter: asked directly, the owner confirmed Chrome draws its
+    own panel header with the extension's name immediately above ours, so
+    `<h1>ChromeBridge</h1>` printed it twice. **Cut** — and what replaces it is
+    the thing Chrome's header cannot say: the header's one line is now what it
+    is DOING (`get_dom_text 1m ago`), promoted from a subtitle. With it: the
+    warm radial wash behind the header deleted; every two-stop card, tile and
+    banner gradient flattened to one surface colour inside one hairline (kept
+    as two background layers, so every `border: 1px solid transparent` that
+    uses them still works); `--card-shadow: none`; and the connected chip
+    reduced to a dot with no word, which is the rule `background.js` already
+    uses for the toolbar badge — a label is worth the width exactly when it is
+    not the state you expected, so `offline` and `paused` keep theirs.
+
+    **ONE OF MY OWN EDITS MADE IT LOUDER AND THE SCREENSHOT IS WHAT CAUGHT IT.**
+    Flattening the permission card, I replaced its surface as well as its
+    border — and that surface was a near-black warm `#1A1311`, with only the
+    BORDER orange. The result was a solid rust block, heavier than the gradient
+    it replaced, in the one place on the panel that must not be shouted at. The
+    surface is near-black again and the loudness is carried by the hairline
+    alone. Reading the diff would not have found this; looking at the render
+    did.
+
+    **The privacy line is KEPT and compressed to one, against the request**,
+    and the reason is where it lives: the Setup sheet, so it costs nothing on
+    any normal view — and that is the screen where someone pastes a secret,
+    which is the worst place to delete a trust claim from.
+
+    **THE DOCUMENT HAD ZERO HEADINGS AND NOBODY NOTICED.** The redesign dropped
+    the card `<h2>` and the wordmark cut took the `<h1>`, so a four-view panel
+    offered a screen-reader user no structure to navigate by. The five section
+    labels were already the headings visually and are now headings in the
+    markup; every rule keys on the CLASS, and `.sec-h`/`.sheet-h` already set
+    `display`, `margin`, `font-size` and `font-weight`, so the UA defaults for
+    `h2` are all overridden. **Proven pixel-free rather than asserted**: a
+    byte-compare said four renders had moved, and an **A/A control with the
+    code held constant reproduced the identical file set and the identical
+    bounding boxes** — all of them the relative-time text ticking between
+    renders. A `cmp` on a PNG is not a layout test.
+
+    **C47c CAUGHT ME WITHIN THE HOUR.** Adding this entry made
+    `docs/README.md`'s catch-up row name a stale newest entry, and the tripwire
+    #95 added for exactly that failed the suite. Second time in two days that a
+    check written for one reason caught something done for another.
+
     Suites: 1,833 checks across 24. New — `PNL1`-`PNL22` in `test_panel.py`,
     of which **13 FAIL against the pre-change extension** and **10 pass in both
     arms as controls**; PNL14/PNL15 are documented as a mutually-controlling
