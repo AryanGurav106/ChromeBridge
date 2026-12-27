@@ -395,8 +395,18 @@ async function queueChat(text) {
   const open = !!(ws && ws.readyState === WebSocket.OPEN);
   if (open) {
     try {
+      // THE SESSION ID RIDES EVERY MESSAGE, not just a switch. The child
+      // dies for ordinary reasons -- a /mcp reconnect, the owning session
+      // exiting, a crash -- and the next message then spawns a fresh one.
+      // Without this it spawns it BLANK while the panel still shows the whole
+      // transcript, so the conversation looks continuous and the agent has
+      // silently forgotten all of it. That is the same divergence between
+      // what is SHOWN and what is REMEMBERED that the archive exists to
+      // close, arriving by the commonest route there is.
+      const _cur = _chats.find((c) => c && c.id === _chatCur);
       ws.send(JSON.stringify({
         event: "chat_msg", id: entry.id, text: entry.text, ts: entry.ts,
+        session_id: (_cur && _cur.session_id) || null,
       }));
     } catch (e) {
       return { entry, sent: false };

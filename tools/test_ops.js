@@ -559,6 +559,40 @@ const FIELDS3 = () => ([
             curEntry ? JSON.stringify(curEntry.msgs).slice(0, 80) : "no entry");
     }
 
+    // The OTHER half of CH40: the server can only resume a dead chat if the
+    // worker tells it which session the message belongs to. Two halves, two
+    // suites, because they are two processes -- and a feature split across
+    // two processes is half-deployable, which is how the owner ended up with
+    // two chats sharing one agent.
+    {
+      await sandbox.switchChat(null);
+      const cur = (state.storage.bridge_chats || [])
+        .find((c) => c.id === state.storage.bridge_chat_cur);
+      if (cur) cur.session_id = "SID-WIRE";
+      wsMock.sent.length = 0;
+      await sandbox.queueChat("does this carry its session");
+      const sent = wsMock.sent
+        .map((x) => { try { return JSON.parse(x); } catch (e) { return {}; } })
+        .filter((f) => f.event === "chat_msg");
+      check("CA6 every message carries its chat's session id, so a child that "
+            + "died between turns is REVIVED with its memory rather than "
+            + "started blank behind an unchanged transcript",
+            sent.length === 1 && sent[0].session_id === "SID-WIRE",
+            JSON.stringify(sent).slice(0, 120));
+
+      // CONTROL: a chat that has never had a child has nothing to resume, and
+      // sending a stale or invented id would reopen somebody else's.
+      await sandbox.switchChat(null);
+      wsMock.sent.length = 0;
+      await sandbox.queueChat("a brand new chat");
+      const fresh = wsMock.sent
+        .map((x) => { try { return JSON.parse(x); } catch (e) { return {}; } })
+        .filter((f) => f.event === "chat_msg");
+      check("CA7 CONTROL: a chat with no session yet sends none",
+            fresh.length === 1 && fresh[0].session_id === null,
+            JSON.stringify(fresh).slice(0, 120));
+    }
+
     check("SM1 a panel broadcast with nobody listening leaves no uncaught rejection",
             seen.length === 0, seen.join(" | ") || "none");
     }

@@ -339,6 +339,44 @@ async def main():
     M._CHAT["session"] = None
     M.PANEL_CHAT = True
 
+    # ---- a REVIVED child must come back with its memory --------------------
+    # The commonest way a child dies is not a crash: it is a /mcp reconnect,
+    # which this workflow does constantly. The panel keeps showing the whole
+    # transcript either way, so a child that comes back BLANK is a
+    # conversation that looks continuous and has silently forgotten all of
+    # it -- the same divergence between what is SHOWN and what is REMEMBERED
+    # that the archive exists to close, arriving by the likeliest route.
+    # Shipped without a guard, which is why it survived into the owner's
+    # browser.
+    seen = {}
+
+    async def capture_start(resume=None):
+        seen["resume"] = resume
+        M._CHAT["session"] = StubSession()
+        return None
+
+    M.PANEL_CHAT = False
+    real_start2, M._chat_start = M._chat_start, capture_start
+    real_state2, M.STATE["bridge"] = M.STATE.get("bridge"), type(
+        "B", (), {"is_hub": True, "connected": True})()
+    M._CHAT["session"] = None
+    await M._on_chat_message({"text": "hi", "session_id": "SID-7"})
+    check("CH40 a message in a chat whose child has died RESUMES that chat's "
+          "session instead of starting a blank agent",
+          seen.get("resume") == "SID-7", str(seen))
+
+    # CONTROL: without this, passing `--resume` unconditionally would satisfy
+    # CH40 and make every brand-new chat reopen whatever ran last.
+    seen.clear()
+    M._CHAT["session"] = None
+    await M._on_chat_message({"text": "hi"})
+    check("CH41 CONTROL: a chat with no stored session starts clean",
+          seen.get("resume") is None, str(seen))
+
+    M._chat_start, M.STATE["bridge"] = real_start2, real_state2
+    M._CHAT["session"] = None
+    M.PANEL_CHAT = True
+
     # ---- the deadlock the live pass found ---------------------------------
     # `_on_extension_event` runs INSIDE the bridge's socket read loop, and that
     # loop is the only thing that reads the extension's replies. Awaiting a

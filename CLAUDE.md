@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1849 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1853 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1849 checks, ~190s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1853 checks, ~190s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13411,12 +13411,30 @@ granted in the side panel is refused with the same message the agent gets.
     the ARCHIVE entry too — without that, Clear emptied the view while the list
     kept the conversation, and switching away and back brought it back.
 
-    **NOT VERIFIED: none of this has been driven end to end in the owner's
-    browser yet.** The resume measurement is real and the suites are green, but
+    **AND THE LIVE RUN FOUND THE HOLE THE SUITES DID NOT, which is the whole
+    argument for PRINCIPLES 12.** `_on_chat_message` called `_chat_start()`
+    with NO resume, so a child that died between turns came back BLANK while
+    the panel went on showing the entire transcript. The commonest way it dies
+    is not a crash -- it is a `/mcp` reconnect, which this workflow does
+    constantly -- so the likeliest route produced a conversation that looks
+    continuous and has silently forgotten all of it. That is the exact
+    divergence between what is SHOWN and what is REMEMBERED the archive exists
+    to close, and it shipped with no guard on it. The session id now rides
+    EVERY message rather than only a switch, and the two halves are pinned in
+    two suites because they are two processes: CH40 (the server resumes) with
+    CH41 the clean-start control, CA6 (the worker sends it) with CA7. CH40
+    fails against the ablated server with `resume=None`, which is the symptom
+    verbatim.
+
+    **NOT VERIFIED: a chat created, switched away from, and resumed with its
+    memory intact has still not been driven end to end in a browser.** The
+    owner's test showed an agent correctly recalling two earlier turns, but
+    with one live child throughout -- which was already true before any of
+    this, and so demonstrates in-session memory rather than `--resume`.** The resume measurement is real and the suites are green, but
     a chat created, switched away from, and genuinely resumed with its memory
     intact is a live pass that has not been run.
 
-    Suites: 1,849 checks across 24. New — CL1–CL10 in `test_panel.py` (8 of 10
+    Suites: 1,853 checks across 24. New — CL1–CL10 in `test_panel.py` (8 of 10
     FAIL against the pre-change extension; CL1 and CL10 pass in both arms as
     controls), CA1–CA5 in `test_ops.js` (migration, title provenance, the
     unresumable mark, and that Clear empties both copies), CH8 rewritten with

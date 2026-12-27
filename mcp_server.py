@@ -5256,9 +5256,14 @@ async def _on_chat_message(msg: dict) -> None:
     if _CHAT["starting"]:
         return
     if _CHAT["session"] is None or not _CHAT["session"].alive:
+        # RESUME IT, rather than starting blank. The panel sends the current
+        # chat's session id with every message precisely so a child that died
+        # between turns comes back with its memory. Only used when there is no
+        # live child -- a running one already has the context and `--resume`
+        # has nothing to add.
         _CHAT["starting"] = True
         try:
-            err = await _chat_start()
+            err = await _chat_start(resume=msg.get("session_id") or None)
         finally:
             _CHAT["starting"] = False
         if err:
