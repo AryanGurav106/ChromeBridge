@@ -85,6 +85,10 @@ const listeners = {
   // reports idle forever — a probe that never fires looks exactly like
   // "all settled", which is the trap #15 names and R8 exists for.
   navBefore: [], navDOM: [], navError: [],
+  // chrome.debugger.onEvent. Without this the dialog tracker registers
+  // NOTHING and every dialog check reads "no dialog was ever open" -- which
+  // is indistinguishable from the tracker working and the page being quiet.
+  cdpEvents: [],
 };
 function emitTabsUpdated(tabId, info) {
   // Chrome's onUpdated passes (tabId, changeInfo, TAB). The mock passed only two
@@ -307,6 +311,7 @@ const chromeMock = {
       return {};
     },
     onDetach: { addListener: () => {} },
+    onEvent: { addListener: (fn) => listeners.cdpEvents.push(fn) },
   },
   scripting: {
     executeScript: async (spec) => {
@@ -411,6 +416,8 @@ vm.runInContext(`
     // resetState is told about it. (No backticks in this comment: it sits
     // inside a template literal and one would end it.)
     inputReady: _inputReady,
+    openDialogs: _openDialogs,
+    pageEnabled: _pageEnabled,
   };
 `, sandbox, { filename: "test_ops_exporter.js" });
 const priv = sandbox.__priv;
@@ -420,6 +427,11 @@ const clickTrustedRef = (...a) => priv.clickTrusted(...a);
 const wsMock = new MockWebSocket("ws://test");
 wsMock.readyState = MockWebSocket.OPEN;
 priv.setWs(wsMock);
+
+// Fire a real chrome.debugger.onEvent at the extension, the way Chrome does.
+function fireCdp(tabId, method, params) {
+  for (const fn of listeners.cdpEvents) fn({ tabId }, method, params);
+}
 
 let opSeq = 0;
 async function callOp(op, params) {
@@ -450,6 +462,8 @@ function resetState() {
   state.nextTabId = 500;
   state.nextGroupId = 700;
   priv.attachedTabs.clear();
+  priv.openDialogs.clear();
+  priv.pageEnabled.clear();
   priv.frameShells.clear();
   priv.netBuf.clear();
   priv.netOrigin.clear();
@@ -1554,6 +1568,106 @@ const FIELDS3 = () => ([
       r.ok && r.result && r.result.dismissed === true &&
       callLog.some((e) => e.kind === "cdp" && e.method === "Page.enable"),
       JSON.stringify(callLog.filter((e) => e.kind === "cdp").map((e) => e.method)));
+  });
+
+  await test("the Page domain is on BEFORE the dialog, and only on our tabs", async () => {
+    // THE ORDERING IS THE WHOLE FIX (docs/OPEN.md 26). Page.enable is
+    // renderer-bound, so it cannot be turned on once a dialog is already
+    // blocking the thread -- it has to be on at ATTACH. Measured headed first
+    // (tools/audit_dialog_visibility.py): enabling it does NOT stop Chrome
+    // drawing the box, so this costs the user nothing.
+    const inGroup = (gid) => {
+      state.groups.add(gid);
+      priv.setMcpGroup(gid);
+      state.tabs[0].groupId = gid;
+    };
+
+    resetState();
+    inGroup(700);
+    await callOp("computer", { action: "left_click", coordinate: [10, 10], tabId: 1 });
+    check("DD9 attaching to a tab in the agent's own group enables Page, so a "
+      + "dialog that opens LATER can be named and cleared",
+      priv.pageEnabled.get(1) === true &&
+      callLog.some((e) => e.kind === "cdp" && e.method === "Page.enable"),
+      "pageEnabled=" + priv.pageEnabled.get(1));
+
+    // CONTROL, and it is the scope decision itself. Without this, "enable it
+    // everywhere" passes DD9 while changing the behaviour of tabs the user is
+    // working in -- which is the one thing the measurement did NOT license.
+    resetState();
+    state.tabs[0].groupId = -1;               // the user's own tab
+    await callOp("computer", { action: "left_click", coordinate: [10, 10], tabId: 1 });
+    check("DD10 CONTROL: a tab that is NOT ours is left exactly as it was",
+      priv.pageEnabled.get(1) === undefined &&
+      !callLog.some((e) => e.kind === "cdp" && e.method === "Page.enable"),
+      "pageEnabled=" + priv.pageEnabled.get(1));
+
+    // The dialog's own words are the thing the agent could never get hold of,
+    // and they are what distinguishes a cookie nag from "Delete 3 invoices?".
+    resetState();
+    inGroup(701);
+    await callOp("computer", { action: "left_click", coordinate: [10, 10], tabId: 1 });
+    fireCdp(1, "Page.javascriptDialogOpening",
+            { type: "confirm", message: "Delete 3 invoices?", defaultPrompt: "" });
+    const seen = priv.openDialogs.get(1);
+    check("DD11 a dialog that opens is recorded with its own text and type",
+      !!seen && seen.type === "confirm" && seen.message === "Delete 3 invoices?",
+      JSON.stringify(seen));
+
+    // WE NEVER ANSWER IT. #24 took this guess out of the submit picker and it
+    // does not come back here: the human keeps the buttons, and the proof is
+    // that nothing was sent when the dialog opened.
+    check("DD11b CONTROL: recording a dialog does not ANSWER it — no handle "
+      + "is sent until a caller asks",
+      !callLog.some((e) => e.kind === "cdp" &&
+                    e.method === "Page.handleJavaScriptDialog"),
+      JSON.stringify(callLog.filter((e) => e.kind === "cdp").map((e) => e.method)));
+
+    // ...and when the USER clicks the box, Chrome tells us and the record has
+    // to go. A stale "a dialog is open" is the #77 defect pointed the other
+    // way: asserting something is there when we simply have not been told.
+    // Asserted as a TRANSITION. "there is no record" passes trivially when
+    // nothing was ever recorded -- the no-tracker ablation proved this check
+    // vacuous in its first form, so it now has to see the record present and
+    // then gone.
+    const had = priv.openDialogs.get(1);
+    fireCdp(1, "Page.javascriptDialogClosed", { result: false, userInput: "" });
+    check("DD12 a dialog the USER closed clears the record",
+      !!had && priv.openDialogs.get(1) === undefined,
+      "before=" + JSON.stringify(had) + " after=" + JSON.stringify(priv.openDialogs.get(1)));
+
+    // With the domain already on there is nothing to race, so the 1.5s bound
+    // is spent only on tabs we deliberately left alone.
+    resetState();
+    inGroup(702);
+    await callOp("computer", { action: "left_click", coordinate: [10, 10], tabId: 1 });
+    fireCdp(1, "Page.javascriptDialogOpening",
+            { type: "confirm", message: "Really?", defaultPrompt: "" });
+    callLog.length = 0;
+    state.hangEnable = true;    // would hang the OLD path for its whole budget
+    const t0 = Date.now();
+    let r = await callOp("dismiss_dialog", { tabId: 1 });
+    const ms = Date.now() - t0;
+    check("DD13 a tab whose domain was enabled at attach does not pay the "
+      + "1.5s enable race again — and reports WHAT it answered",
+      r.ok && r.result && r.result.dismissed === true &&
+      r.result.was && r.result.was.message === "Really?" && ms < 1000,
+      "ms=" + ms + " " + JSON.stringify(r.result));
+
+    // Our map and Chrome disagreeing is a third state, and picking whichever
+    // is convenient is how "I could not see" becomes "there is nothing to see".
+    resetState();
+    inGroup(703);
+    await callOp("computer", { action: "left_click", coordinate: [10, 10], tabId: 1 });
+    fireCdp(1, "Page.javascriptDialogOpening",
+            { type: "alert", message: "ghost", defaultPrompt: "" });
+    state.noDialog = true;      // ...but Chrome says there is none
+    r = await callOp("dismiss_dialog", { tabId: 1 });
+    check("DD14 when our record and Chrome DISAGREE, the stale record is "
+      + "handed up rather than silently trusted either way",
+      r.ok && r.result && r.result.no_dialog === true &&
+      r.result.stale_record && r.result.stale_record.message === "ghost",
+      JSON.stringify(r.result || r.error));
   });
 
   await test("a click the page never received is not reported as a click", async () => {

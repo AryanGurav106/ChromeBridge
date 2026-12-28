@@ -86,7 +86,11 @@ const chrome = {
     onErrorOccurred: { addListener: () => {} },
   },
   webNavigation: { onCommitted: { addListener: () => {} } },
-  debugger: { onDetach: { addListener: () => {} } },
+  // onEvent too: background.js registers a dialog tracker on it at load,
+  // and a missing stub CRASHES the whole suite at import rather than
+  // failing a check -- which reads as untested, not as broken.
+  debugger: { onDetach: { addListener: () => {} },
+              onEvent: { addListener: () => {} } },
   scripting: {},
   tabGroups: {},
 };

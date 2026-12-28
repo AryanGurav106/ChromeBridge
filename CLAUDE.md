@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1865 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1872 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1865 checks, ~190s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1872 checks, ~190s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13628,6 +13628,96 @@ granted in the side panel is refused with the same message the agent gets.
     themselves BOUNDED, because against the shipped op the suite hung after DD3
     and exited 0 with no summary — a crash names no check and reads as untested
     rather than broken.
+
+
+144. **THE OBJECTION THAT BLOCKED A REPAIR FOR TWO ENTRIES WAS MEASURED AND IS
+    FALSE — enabling the Page domain does NOT take the dialog away from the
+    user.** #143 found `dismiss_dialog` had never once cleared a dialog, shipped
+    the two honest halves (a bounded enable, and a `no_dialog` that no longer
+    lies), and left the functional repair as a DECISION rather than effort.
+    The repair is forced: `Page.handleJavaScriptDialog` requires the Page
+    domain, `Page.enable` is renderer-bound and never returns once a dialog is
+    up, so the domain has to be on BEFORE. The objection to turning it on at
+    attach was that Chrome might then route dialogs to the debugger client and
+    **stop drawing them** — freezing a tab with nothing on screen, which is
+    worse than the bug. The prior art pointed that way: Puppeteer and
+    Playwright both auto-dismiss by default.
+
+    **`tools/audit_dialog_visibility.py`, headed, selftest shown firing first.**
+    Visibility is decided by pixel difference against a no-dialog baseline in
+    the region Chrome draws a tab-modal dialog into, and both numbers print, so
+    the separation is visible rather than hidden behind a verdict:
+
+    | arm | held open | event fired | pixels vs baseline |
+    |---|---|---|---|
+    | CONTROL, no dialog | — | — | **0.00** |
+    | A, Page NOT enabled | yes | no | **111.64** |
+    | B, Page ENABLED (raw CDP) | yes | **yes** | **111.64** |
+    | C, Page ENABLED via **`chrome.debugger`** | yes | **yes** | **119.58** |
+
+    **A and B are PIXEL-IDENTICAL.** Same box, same Cancel/OK, same dimmed
+    page. **Arm C is the one that decides it**, because ChromeBridge attaches
+    with `chrome.debugger` and not a raw debugging port, which is a different
+    client API — a throwaway MV3 extension doing `attach` + `Page.enable` +
+    `confirm()` gets the box on screen, `event_fired=1` carrying the dialog's
+    own text, and `handleJavaScriptDialog SUCCEEDED`.
+
+    **NONE OF THE EXISTING RIGS COULD HAVE ANSWERED THIS, which is why it sat
+    unmeasured through two entries.** Headless Chrome answers dialogs by
+    itself, and Playwright both keeps Page enabled on every page it owns AND
+    auto-dismisses — so each would have replied with its own behaviour rather
+    than Chrome's. #143's "no harness here can test this" was right about the
+    harnesses and wrong about the conclusion: raw CDP over a websocket against
+    a headed Chrome for Testing is a fourth option nobody had reached for.
+
+    **SHIPPED, scoped to the agent's own tab group.** The measurement licenses
+    enabling the domain; it does not license deciding that for a tab the person
+    is working in. `_enablePageForDialogs` runs from `attachDebugger` — the
+    single attach point — and is best-effort, never fatal, degrading to exactly
+    the pre-change behaviour when it cannot run. It buys three things: the tool
+    works on those tabs instead of failing; the agent gets the dialog's OWN
+    TEXT, so a cookie nag and "Delete 3 invoices?" stop being the same event;
+    and `no_dialog` becomes a TWO-SOURCE answer, with the disagreement case
+    handed up as `stale_record` rather than one side quietly preferred (#77).
+
+    **IT NEVER ANSWERS THE DIALOG**, and that is the same rule as #24's submit
+    picker: two candidates is a refusal, not a coin flip. The tracker records,
+    the human keeps the buttons, `dismiss_dialog` answers only when asked and
+    dismisses rather than accepts by default. **DD11b is the control** that
+    recording does not answer.
+
+    **TWO HARNESSES CRASHED RATHER THAN FAILED, for the same missing stub.**
+    `chrome.debugger.onEvent` is registered at load, and neither `test_ops.js`
+    nor `test_permissions.js` stubbed it — so both died at import, which reads
+    as untested rather than as broken, and the runner printed `?` in the CHECKS
+    column. That is the crash-names-no-check shape this log keeps recording;
+    both stubs now carry it, and the permissions one says why.
+
+    **AND MY OWN DD12 WAS VACUOUS** — "there is no record" passes trivially
+    when nothing was ever recorded, which the no-tracker ablation proved. It
+    asserts the transition now. Twelfth vacuous fixture in this project and the
+    method was the same as every other time: run it against the broken code.
+
+    **Ablated three ways, each firing on exactly its own checks:** the fix
+    removed (DD9, DD13); the SCOPE removed so it enables everywhere (DD10 —
+    **and DD4/DD5/DD6/DD8 with it**, because the scope is precisely what keeps
+    the old hang path reachable on the tabs we leave alone, which is a second
+    argument for the narrow scope that no one made in advance); the tracker
+    neutered (DD11, DD12, DD13, DD14).
+
+    **OWED A LIVE PASS, and the one gap the measurement could not close.**
+    Every arm establishes the box is still DRAWN. None establishes it is still
+    **answerable by hand** — a rendered box that ignored clicks would look
+    identical in a screenshot, and the Accessibility permission needed to
+    synthesise that click was not granted. It takes a human clicking Cancel
+    once. Also unexplained and NOT chased (#50): one early pass had arm B
+    auto-dismiss instead of holding; five repeats interleaved against five
+    Page-off controls came back 10/10 HELD, and the one difference was a
+    previous tab closed with a live dialog still up.
+
+    Suites: 1872 checks. New — DD9/DD11/DD13/DD14 (fix assertions) with
+    DD10/DD11b/DD12 as the controls, of which DD10 is the scope decision itself.
+    Probe: `tools/audit_dialog_visibility.py`.
 
 
 ## Debugging starting points

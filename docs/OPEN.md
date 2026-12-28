@@ -2035,7 +2035,7 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 
 ---
 
-### 26. `dismiss_dialog` has never once cleared a dialog `MEASURED — NEEDS A DECISION`
+### 26. `dismiss_dialog` could never clear a dialog `FIXED on the agent's own tabs — OWED A LIVE PASS`
 > The one tool that exists to reach a page blocked by `alert()`/`confirm()`/
 > `prompt()` could not reach one, on any page, from the day it shipped. Found by
 > recording a flow against the fixture's own `/lab/confirm`: the click timed out
@@ -2111,12 +2111,53 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 > needed to stop a tab freezing invisibly — the two things that made this look
 > like a feature rather than a fix.
 >
-> **STILL OPEN, and it is only the scope question:** all attached tabs, or only
-> tabs ChromeBridge itself created. An attach is already visible to the user
-> (Chrome's yellow "is debugging" bar), which argues for the former. **#12 bounds
-> it either way**: the attach is REFUSED outright on password-manager login
-> pages, so a dialog there stays a hard wall whatever is decided, and that
-> should be stated rather than discovered.
+> **DECIDED AND SHIPPED, 2026-12-28: the agent's own tab group only.** The
+> measurement licenses enabling the domain; it does not license deciding that
+> for a tab the person is working in, and the narrow scope keeps the blast
+> radius of being wrong about any of the above down to tabs we opened
+> ourselves. Those tabs already carry Chrome's yellow "is debugging" bar, so
+> nothing about them is newly surprising. `_enablePageForDialogs` runs from
+> `attachDebugger` — the single attach point — is best-effort and never fatal,
+> and degrades to exactly the behaviour that shipped before it when it cannot
+> run.
+>
+> **WHAT IT BUYS, and it is three things rather than one.** `dismiss_dialog`
+> now works on those tabs instead of failing; the agent gets the dialog's OWN
+> TEXT, so "Delete 3 invoices?" and a cookie nag stop being the same event; and
+> `no_dialog` becomes a two-source answer — Chrome says there is none AND we
+> watched the domain the whole time and never saw one open. Where the two
+> DISAGREE the stale record is handed up rather than one being quietly
+> preferred, because that is the third state and picking a side is how "I could
+> not see" becomes "there is nothing to see" (#77).
+>
+> **IT NEVER ANSWERS THE DIALOG.** A dialog is the page asking a question, and
+> #24 took exactly this guess out of the submit picker: two candidates is a
+> refusal, not a coin flip. The tracker records; the human keeps the buttons;
+> `dismiss_dialog` answers only when a caller asks, and dismisses rather than
+> accepts by default. DD11b is the control that recording does not answer.
+>
+> **STILL TRUE, and it should be stated rather than discovered:** #12 means the
+> attach is REFUSED outright on password-manager login pages, so a dialog there
+> remains a hard wall whatever we do — and a tab of the user's own is left
+> alone on purpose, where the old fast failure and its close-the-tab advice
+> still apply.
+>
+> **OWED A LIVE PASS** (PRINCIPLES 12). None of this has run in the user's own
+> Chrome; it is fixtured and ablated only. Two things to check there, and the
+> second is the one gap the headed measurement could NOT close: that a dialog
+> on an agent tab now clears, and that the box is still **answerable by hand**
+> — every arm above establishes that it is still DRAWN, and a rendered box that
+> ignored clicks would look identical in a screenshot. The Accessibility
+> permission needed to synthesise that click was not granted, so it takes a
+> human clicking Cancel once.
+>
+> Checks: DD9–DD14 in `tools/test_ops.js`. Ablated three ways, each firing on
+> exactly its own checks — the fix removed (DD9, DD13), the SCOPE removed so it
+> enables everywhere (DD10, and DD4/DD5/DD6/DD8 with it, because the scope is
+> what keeps the old hang path reachable on the tabs we leave alone), and the
+> tracker neutered (DD11, DD12, DD13, DD14). **DD12 was vacuous in its first
+> form** — "there is no record" passes trivially when nothing was ever recorded
+> — and now asserts the transition.
 >
 > **One run did NOT reproduce, and is recorded rather than explained** (#50). In
 > an early pass arm B auto-dismissed instead of holding — eval returned inside

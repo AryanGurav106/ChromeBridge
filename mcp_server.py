@@ -5324,18 +5324,46 @@ async def dismiss_dialog(
     nothing else does. It is also the only way to ASK whether a dialog is the
     cause: it reports no_dialog when there is none, which tells you the stall is
     something else.
+
+    RELIABLE ON THE AGENT'S OWN TABS, and only those. Clearing a dialog needs
+    the CDP Page domain, and that domain cannot be switched on once a dialog is
+    already blocking the page — so it is enabled when we attach, on tabs in the
+    agent's tab group. A tab of the user's own is deliberately left alone, and
+    there this still fails; it says so, and names closing the tab, which is the
+    only recovery measured to work.
     """
     b = await _bridge()
     res = await b.call("dismiss_dialog", tabId=tabId, accept=bool(accept),
                        promptText=promptText)
     d = res if isinstance(res, dict) else {}
     if d.get("no_dialog"):
+        # TWO SOURCES, and when they disagree say so rather than picking one.
+        # We watch Page.javascriptDialogOpening on our own tabs, so "we never
+        # saw one" corroborates Chrome's answer; a record we hold that Chrome
+        # does not is a third state, and it almost always means the person
+        # answered the box themselves while we were asking.
+        stale = d.get("stale_record") or {}
+        note = ""
+        if stale.get("message"):
+            note = (" NOTE: a " + str(stale.get("type") or "dialog") + " saying "
+                    + json.dumps(stale.get("message"), ensure_ascii=False)
+                    + " was recorded on this tab and Chrome now reports none, so it "
+                      "was answered in the browser in between — the page is running "
+                      "again either way.")
         return ("No JavaScript dialog is open on this tab, so a blocking dialog is "
                 "NOT what is holding things up. If page tools are still hanging while "
                 "get_url and sw_info answer, the page's main thread is blocked by "
-                "something else (a script loop) — navigating the tab clears it.")
+                "something else (a script loop) — navigating the tab clears it." + note)
     if d.get("dismissed"):
-        return (f'{"Accepted" if d.get("accepted") else "Dismissed"} the dialog. '
+        # SAY WHAT WAS ANSWERED. "Dismissed the dialog" leaves the caller unable
+        # to tell a cookie nag from "Delete 3 invoices?" after the fact, and this
+        # is the only place that string is ever available.
+        was = d.get("was") or {}
+        said = ""
+        if was.get("message"):
+            said = (" It was a " + str(was.get("type") or "dialog") + " asking "
+                    + json.dumps(was.get("message"), ensure_ascii=False) + ".")
+        return (f'{"Accepted" if d.get("accepted") else "Dismissed"} the dialog.{said} '
                 f"The page's main thread is running again; re-observe before acting, "
                 f"because whatever ran before the dialog may have changed the page.")
     return str(res)

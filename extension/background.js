@@ -1459,6 +1459,87 @@ async function asCrossExtensionError(tabId, err) {
   return crossExtensionAttachError(tabId, where, bad);
 }
 
+// ---------------- blocking JS dialogs: see them, never answer them ---------
+// A tab-modal alert()/confirm()/prompt() blocks the page's main thread, so
+// EVERY op that injects into the page hangs until its timeout while the ops
+// that never touch the page keep answering in milliseconds. The one command
+// that reaches it, Page.handleJavaScriptDialog, REQUIRES the Page domain --
+// and Page.enable is itself renderer-bound, so it cannot be turned on once the
+// dialog is already up. It has to be on BEFORE. That is why dismiss_dialog
+// could never clear a dialog from the day it shipped (docs/OPEN.md 26).
+//
+// THE OBJECTION TO ENABLING IT EARLY WAS MEASURED, AND REFUTED, before this
+// was written -- tools/audit_dialog_visibility.py, headed Chrome, visibility
+// scored by pixel difference against a no-dialog baseline:
+//
+//   control, no dialog ......................   0.00
+//   Page NOT enabled ........................ 111.64   box visible, held
+//   Page ENABLED, raw CDP ................... 111.64   box visible, held
+//   Page ENABLED via chrome.debugger ........ 119.58   box visible, held
+//
+// A and B are PIXEL-IDENTICAL: enabling the domain changes the rendering not
+// at all -- same box, same Cancel/OK, same dimmed page -- and we additionally
+// get the dialog's own text and a handle that works. The fear was that Chrome
+// would route the dialog to the debugger client and stop drawing it, leaving a
+// frozen tab with nothing on screen; it does not. Puppeteer and Playwright
+// both auto-dismissing by default is what made that look likely.
+//
+// WE NEVER ANSWER IT. A dialog is the page asking a question, and #24 took
+// exactly this guess out of the submit picker: two candidates is a refusal,
+// not a coin flip. We RECORD it so the agent can say what is being asked and
+// so dismiss_dialog can clear it when the caller asks; the human keeps the
+// buttons.
+const _openDialogs = new Map();   // tabId -> {type, message, defaultPrompt, atMs}
+const _pageEnabled = new Map();   // tabId -> true once Page.enable has returned
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  const tabId = source && source.tabId;
+  if (tabId === undefined) return;
+  if (method === "Page.javascriptDialogOpening") {
+    // MARKED cut, not a bare slice: an unmarked bound is indistinguishable
+    // from a message that really is that long (#22), and this string is the
+    // thing a human is being asked to agree to.
+    const raw = String((params && params.message) || "");
+    _openDialogs.set(tabId, {
+      type: String((params && params.type) || "dialog"),
+      message: raw.length > 500 ? raw.slice(0, 500) + "\u2026(+" + (raw.length - 500) + ")" : raw,
+      defaultPrompt: String((params && params.defaultPrompt) || ""),
+      atMs: Date.now(),
+    });
+  } else if (method === "Page.javascriptDialogClosed") {
+    // Fires however it was closed -- by the user clicking the box, or by us.
+    _openDialogs.delete(tabId);
+  }
+});
+
+// Enable Page so a dialog that opens LATER can be named and cleared.
+//
+// SCOPED TO THE AGENT'S OWN TAB GROUP. Those are tabs ChromeBridge created,
+// the user is not working in them, and Chrome's yellow "is debugging" bar is
+// already on them. A tab of the user's own that we merely attached to is left
+// exactly as it was, which keeps the blast radius of being wrong about any of
+// the above down to tabs we opened ourselves.
+//
+// BEST-EFFORT AND NEVER FATAL: this runs only to make a LATER failure
+// recoverable, so it must not turn an attach that would otherwise have worked
+// into one that throws. When it cannot run, the behaviour is exactly what
+// shipped before it existed.
+//
+// Not recursive: attachDebugger sets _attachedTabs BEFORE calling this, and
+// cdpSend goes straight to chrome.debugger.sendCommand.
+async function _enablePageForDialogs(tabId) {
+  try {
+    if (_pageEnabled.get(tabId)) return;
+    const gid = await _getMcpGroup(false);     // false: never CREATE a group here
+    if (gid == null) return;
+    let t = null;
+    try { t = await chrome.tabs.get(tabId); } catch (e) { return; }
+    if (!t || t.groupId !== gid) return;
+    await cdpSend(tabId, "Page.enable", {});
+    _pageEnabled.set(tabId, true);
+  } catch (e) {}
+}
+
 async function attachDebugger(tabId) {
   if (_attachedTabs.get(tabId)) return;
   try {
@@ -1494,8 +1575,10 @@ async function attachDebugger(tabId) {
                       `Open a new tab with tabs_create_mcp and retry there.]`);
     }
     _inputReady.delete(tabId);   // the new session starts without the CDP switches
+    _pageEnabled.delete(tabId);  // ...and without the Page domain, either
   }
   _attachedTabs.set(tabId, true);
+  await _enablePageForDialogs(tabId);
 }
 
 // EVERY CDP call goes through here. `_attachedTabs` is service-worker memory and
@@ -1590,11 +1673,18 @@ chrome.debugger.onDetach.addListener((source, reason) => {
     _lastDetach = { tabId: source.tabId, reason: String(reason), atSec: Math.round((Date.now() - _SW_BORN) / 1000) };
     _attachedTabs.delete(source.tabId);
     _inputReady.delete(source.tabId);
+    _pageEnabled.delete(source.tabId);
+    // The dialog may well still be up on the page -- what we have lost is the
+    // ability to see or clear it, and saying "no dialog" from a stale map
+    // would be the #77 defect (could not see rendered as nothing to see).
+    _openDialogs.delete(source.tabId);
   }
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   _attachedTabs.delete(tabId);
   _inputReady.delete(tabId);
+  _pageEnabled.delete(tabId);
+  _openDialogs.delete(tabId);
   _frameShells.delete(tabId);
   _netBuf.delete(tabId);
   _netOrigin.delete(tabId);
@@ -17144,6 +17234,15 @@ async function handleOp({ id, op, params }) {
                                   attached: Array.from(_attachedTabs.keys()),
                                   inputReady: Array.from(_inputReady),
                                   lastDetach: _lastDetach,
+                                  // A blocking dialog is the one page state that
+                                  // makes every injecting op time out at once, and
+                                  // sw_info is the op that still answers when they
+                                  // cannot -- so this is where it has to be visible.
+                                  pageEnabled: Array.from(_pageEnabled.keys()),
+                                  openDialogs: Array.from(_openDialogs.entries()).map(function (e) {
+                                    return { tabId: e[0], type: e[1].type, message: e[1].message,
+                                             ageSec: Math.round((Date.now() - e[1].atMs) / 1000) };
+                                  }),
                                   // Which half is which, for the version-skew case: the
                                   // extension is hand-installed, so "the server is newer"
                                   // is a live possibility on every op that misbehaves.
@@ -17614,7 +17713,14 @@ async function handleOp({ id, op, params }) {
         // text once the domain is on, so Chrome routes dialogs to the
         // debugger client, and enabling it tab-wide could take a dialog away
         // from the person sitting in front of it. docs/OPEN.md item 26.
-        const _enabled = await Promise.race([
+        // The domain is enabled at ATTACH now for the agent's own tabs
+        // (_enablePageForDialogs), which is the only ordering in which it CAN
+        // be enabled -- Page.enable is renderer-bound and never returns once a
+        // dialog is up. Where that already happened there is nothing to race.
+        // The 1.5s below is therefore spent only on the tabs we deliberately
+        // leave alone: the user's own.
+        const known = _openDialogs.get(t.id) || null;
+        const _enabled = _pageEnabled.get(t.id) === true ? true : await Promise.race([
           cdpSend(t.id, "Page.enable", {}).then(() => true, () => false),
           new Promise((r) => setTimeout(() => r(false), 1500)),
         ]);
@@ -17624,7 +17730,10 @@ async function handleOp({ id, op, params }) {
             promptText: (params && typeof params.promptText === 'string')
               ? params.promptText : undefined,
           });
-          result = { dismissed: true, accepted: accept };
+          // SAY WHAT WAS ANSWERED. Reporting only "dismissed" leaves the
+          // caller unable to tell a cookie nag from "Delete 3 invoices?" after
+          // the fact, and this op is the one place that string is available.
+          result = { dismissed: true, accepted: accept, was: known };
         } catch (e) {
           const msg = String((e && e.message) || e);
           // Chrome's own wording. Reported as a FACT rather than an error,
@@ -17650,7 +17759,13 @@ async function handleOp({ id, op, params }) {
           // Page before the dialog is the functional repair (OPEN.md 26): it
           // is the one run where this tool worked end to end.
           if (/No dialog is showing/i.test(msg) && _enabled) {
-            result = { dismissed: false, no_dialog: true };
+            // TWO INDEPENDENT SOURCES when `known` is null: Chrome says there
+            // is none, and we watched the domain the whole time and never saw
+            // one open. When they DISAGREE our map is stale -- hand that up
+            // rather than quietly picking whichever is more convenient.
+            result = known
+              ? { dismissed: false, no_dialog: true, stale_record: known }
+              : { dismissed: false, no_dialog: true };
           } else if (!_enabled) {
             // THE CAUSE IS KNOWN AND IS OURS, so say it instead of handing up
             // a bare protocol error. The domain could not be enabled because
