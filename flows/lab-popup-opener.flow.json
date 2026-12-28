@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "name": "lab-popup-opener",
+  "origin": "http://127.0.0.1:8787",
+  "recorded_at": "2026-12-28T13:42:53",
+  "viewport": {
+    "width": 1504,
+    "height": 941
+  },
+  "lang": "en",
+  "require": {
+    "path": "/lab/popup",
+    "query": {
+      "selector": "#pout",
+      "count": 1,
+      "text": "not acknowledged"
+    }
+  },
+  "steps": [
+    {
+      "name": "navigate",
+      "input": {
+        "url": "http://127.0.0.1:8787/lab/popup"
+      },
+      "on_fail": "ask"
+    },
+    {
+      "name": "computer",
+      "input": {
+        "action": "left_click"
+      },
+      "targets": {
+        "ref": {
+          "level": 1,
+          "desc": {
+            "tag": "a",
+            "role": "",
+            "type": "",
+            "name": "Open the report"
+          },
+          "full": {
+            "tag": "a",
+            "role": "",
+            "type": "",
+            "name": "Open the report",
+            "section": "",
+            "under": "Popup",
+            "near": ""
+          },
+          "alt": {
+            "tag": "a",
+            "role": "",
+            "type": "",
+            "href": "/lab/popup-target"
+          }
+        }
+      },
+      "on_fail": "ask",
+      "review": [
+        "no-effect: the tool reported NO DETECTABLE EFFECT for this step — it compared URL, DOM and text around the click and none of them moved. That is not proof nothing happened (a native select opening and a focus change both look like this), but a step that really did nothing is a step this flow will assert around for ever. Check it, then re-record",
+        "opens-new-tab: ref names a link declaring target=\"_blank\", so activating it opens a tab the PAGE owns. A replay stays in the tab it started in and follows only a tab the flow opened itself with tabs_create_mcp, so any later step that was driven in that new tab will replay against this one"
+      ]
+    },
+    {
+      "name": "computer",
+      "input": {
+        "action": "left_click"
+      },
+      "targets": {
+        "ref": {
+          "level": 1,
+          "desc": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Acknowledge"
+          },
+          "full": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Acknowledge",
+            "section": "",
+            "under": "Popup",
+            "near": ""
+          }
+        }
+      },
+      "expect": {
+        "query": {
+          "selector": "#pout",
+          "count": 1,
+          "text": "acknowledged on the opener"
+        }
+      },
+      "on_fail": "ask"
+    }
+  ]
+}

@@ -2890,7 +2890,10 @@ const clickKinds = { left_click: ["left", 1], right_click: ["right", 1], double_
       // waits the whole cap. It is a bound on a REPORT, not a rule about the page.
       if (_fxA && _fxA.n === _fxB.n && _fxA.txt === _fxB.txt
           && (_fxA.st || '') === (_fxB.st || '')
-          && !(await awaitNavStart(t.id, _navSeqB, 400))) {
+          && !(await awaitNavStart(t.id, _navSeqB, 400))
+          // The element DECLARED it opens elsewhere, so an unchanged opener
+          // is the expected outcome rather than a dead click.
+          && !(_fxB && _fxB.blank)) {
         _noEffect = ` NO EFFECT: WARNING: the click was delivered and the page did `
           + `not react (URL, element count, text and the element's own state are all `
           + `unchanged). The element may be disabled, covered by an overlay, or wired `
@@ -15257,6 +15260,7 @@ function _clickEffectPage(sel) {
     return c;
   };
   let st = '';
+  let blank = false;
   try {
     let el = null;
     try {
@@ -15266,6 +15270,40 @@ function _clickEffectPage(sel) {
     } catch (e) {}
     if (!el && sel) { try { el = document.querySelector(sel); } catch (e) {} }
     if (el) {
+      // DOES THIS ELEMENT DECLARE THAT IT OPENS A NEW TAB? If it does, the
+      // opener not changing is the EXPECTED outcome, not a suspicious one --
+      // and before this the dead-click guard said "NO EFFECT" for every
+      // `target="_blank"` link on the web. Measured on the fixture's
+      // /lab/popup: the full warning, while `tabs_context` showed the new tab
+      // open and ACTIVE at the link's own href. Worse than noise: NO EFFECT
+      // is FATAL to a recorded step with no postcondition (#72), and a step
+      // whose entire effect lands in a tab the flow does not own structurally
+      // cannot have one -- so any recorded flow containing such a link was
+      // unreplayable.
+      //
+      // THE "ASK CHROME" ROUTE WAS TRIED FIRST AND MEASURED DEAD. A
+      // `chrome.tabs.onCreated` counter keyed on `openerTabId` -- the exact
+      // shape #101 used for navigations -- does fire, and names the WRONG
+      // tab: clicked in 1505397251, new tab 1505397252, Chrome reporting the
+      // opener as 1505397248, a tab outside the group entirely. CDP input
+      // dispatched into a non-active tab does not carry the opener we expect,
+      // so that counter can never match here. Three theories died before that
+      // measurement (#12's rule) and the counter was deleted rather than left
+      // in place unused.
+      //
+      // So this reads a DECLARATION, the same basis #24's submit picker uses:
+      // `target` is the page stating where activation goes, not a guess by
+      // us, and the listing already prints `(opens NEW tab)` from it.
+      // STATED LIMIT: a handler calling `window.open()` declares nothing and
+      // is still reported.
+      try {
+        const a = (el.closest && el.closest('a[target],area[target],form[target],[formtarget]')) || el;
+        const tgt = String((a.getAttribute && (a.getAttribute('target')
+                      || a.getAttribute('formtarget'))) || '').trim().toLowerCase();
+        // Anything but the three same-context keywords lands elsewhere --
+        // `_blank`, and any NAMED window too.
+        if (tgt && tgt !== '_self' && tgt !== '_parent' && tgt !== '_top') blank = true;
+      } catch (e) {}
       const parts = [];
       try { if (typeof el.checked === 'boolean') parts.push('c:' + el.checked); } catch (e) {}
       // A <label>'S STATE LIVES ON THE CONTROL IT IS DECLARED FOR. Measured on
@@ -15319,6 +15357,7 @@ function _clickEffectPage(sel) {
     n: deepCount(),
     txt: (document.body && document.body.innerText) ? document.body.innerText.length : 0,
     st,
+    blank,
   };
 }
 

@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1861 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1863 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1861 checks, ~190s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1863 checks, ~190s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13476,6 +13476,135 @@ granted in the side panel is refused with the same message the agent gets.
     controls), CA1–CA5 in `test_ops.js` (migration, title provenance, the
     unresumable mark, and that Clear empties both copies), CH8 rewritten with
     CH8b as its control.
+
+143. **THE FIXTURE'S FIVE LAB ROUTES HAD NO RECORDED FLOW, AND RECORDING THEM
+    FOUND TWO TOOLS THAT HAD NEVER WORKED.** `OPEN.md` item 19: `/lab/frames`,
+    `/lab/shadow`, `/lab/virtual`, `/lab/confirm` and `/lab/popup` are the five
+    shapes this project has spent the most effort on, and not one of the 14
+    tracked flows touched any of them — every flow drove the ordinary app.
+    The item's own blocker was "record these after a reload and a `/mcp`
+    reconnect"; `sw_info` confirmed both halves current first (worker 75s,
+    server respawned, neither staleness read firing). **20/20 flows now, from
+    15.**
+
+    **THE VIRTUALISED LIST IS A REPRODUCTION NOW, NOT A PARAGRAPH, AND IT
+    NEEDED A NEW CHAOS ARM.** #90 measured a virtualised list binding to the
+    WRONG record with no refusal — recorded REC-1003, replayed REC-1053 —
+    because the crowd an ordinal was counted against is the rendered WINDOW,
+    whose size does not change when it scrolls, so `len(hits) != of` can never
+    fire. A flow cannot demonstrate that against itself: record at scroll 0 and
+    the replay scrolls the same amount and meets the same record. So
+    `/lab/virtual` gained a `vscroll` flag, the same job `reorder`/`insert`/
+    `remove` already do. Measured: **rows 0..9 clean against 50..59 with it on,
+    and 10 rows in BOTH arms** — identical crowd size, which is precisely the
+    state the composition check cannot see.
+
+    | arm | `lab-virtual-ordinal` | `lab-virtual-witnessed` |
+    |---|---|---|
+    | clean | PASS | PASS |
+    | `--chaos vscroll` | **FAIL: reads 'selected REC-1053', recorded 'REC-1003'** | **REFUSES: no element matches `near='REC-1003 Select'`** |
+    | vscroll, assertion stripped | **PASSES while clicking REC-1053** | — |
+
+    #90's exact numbers, reproduced. The two descriptors are the contrast: the
+    ordinal arm is `nth: 3 of 10` with `recordAtoms: null`, the witnessed arm
+    needs **no ordinal at all** (`nth: None`) because `near="REC-1003 Select"`
+    identifies it. **The third row is the one that matters** and it was run as
+    an ablation on a copy OUTSIDE `flows/`, so nothing cannot-fail entered the
+    repo: the only difference from the failing run is the assertion, and
+    without it the flow reports PASS having acted on the wrong record. The
+    recorder WARNED about exactly this at record time, unprompted, and the
+    replay repeats it on every pass — *"a pass is not evidence the right
+    element was acted on."*
+
+    **`dismiss_dialog` HAD NEVER CLEARED A DIALOG — see `OPEN.md` 26 for the
+    full measurement.** Found because `/lab/confirm`'s happy path goes through
+    a native `confirm()`: the click timed out at 30s as documented, and then
+    the one tool built to reach a blocked page timed out at 30s too. #90 saw
+    this once and recorded COULD NOT REPRODUCE, blaming a competing Playwright
+    CDP session; there was none here. The extension was fine throughout
+    (`sw_info` in 3.2ms, tab attached and `inputReady`, both stalls in the
+    timeout ring). Measured with raw CDP and no extension: **`Page.enable`
+    returns in 0.00s with no dialog and HANGS with one, while
+    `handleJavaScriptDialog` answers in 0.01s and works.** The op awaited the
+    first inside a `try/catch` — **a try/catch bounds an ERROR, not a HANG** —
+    so it spent its whole budget on a command that cannot return. `Page.enable`
+    occurs ONCE in `background.js`, in this op, so nothing else had enabled the
+    domain: dead on its only use case, always. The safe half shipped (the
+    enable is raced, the handle issued regardless, the failure names our cause
+    and the one verified recovery); the functional repair is a DECISION about
+    the user's browser and is not guessed at, because `javascriptDialogOpening`
+    fires with the dialog's own text once the domain is on.
+    **`/lab/confirm` is therefore the one lab route with no flow**, and its own
+    docstring's question — whether `dismiss_dialog` survives the compile — is
+    still unanswered, because the call has never succeeded for the recorder to
+    compile.
+
+    **A `target="_blank"` LINK WAS REPORTED AS A DEAD CLICK, AND THAT MADE ANY
+    FLOW CONTAINING ONE UNREPLAYABLE.** `/lab/popup` clicks a link that opens
+    the report in its own tab; the guard said `NO EFFECT: the click was
+    delivered and the page did not react`, while `tabs_context` showed the new
+    tab **open and ACTIVE at the link's own href**. The opener genuinely does
+    not change — that is what `target="_blank"` means. Worse than a false
+    warning: `NO EFFECT` is FATAL to a recorded step with no postcondition
+    (#72), and a step whose entire effect lands in a tab the flow does not own
+    structurally CANNOT have one, so the flow failed 1/3 with the guard as the
+    only cause.
+    **THE "ASK CHROME" ROUTE WAS TRIED FIRST AND MEASURED DEAD, which is the
+    part worth keeping.** #101 fixed the same class for navigations by
+    subscribing to Chrome's own announcement, so a `chrome.tabs.onCreated`
+    counter keyed on `openerTabId` was the obvious mirror. It fires — and names
+    the WRONG tab: **clicked in 1505397251, new tab 1505397252, Chrome
+    reporting the opener as 1505397248, a tab outside the group entirely.** CDP
+    input dispatched into a non-active tab does not carry the opener we expect.
+    Three theories died before that measurement (#12's rule: a counter that was
+    absent, then one sampled too early, then one waited for) and the whole
+    counter was DELETED rather than left in place unused. What shipped reads a
+    DECLARATION — `target`/`formtarget`, the same basis #24's submit picker
+    uses, and the same attribute the listing already prints as
+    `(opens NEW tab)`. **Stated limit: a handler calling `window.open()`
+    declares nothing and is still reported.**
+    **AND MY FIRST VERSION OF IT WAS A FREE IDENTIFIER.** I wrote
+    `out.blank = true` into `_clickEffectPage`, which has no `out` — it returns
+    a literal `{n, txt, st}`. `node --check` passes that happily and the
+    assignment would have thrown a ReferenceError into the surrounding catch
+    and done nothing: #30's swallowed-free-identifier class, in an injected
+    function, caught by reading the function's return rather than trusting the
+    syntax check.
+
+    **THE RECORDER REJECTED THREE OF MY OWN RECORDINGS, each for a different
+    reason, and each was right.** `lab-frames-crossorigin` took three attempts:
+    #68's UNPROVEN fired because I asserted `#o` without ever observing it
+    first; then #57's HOLLOW fired because with three matches the recorder
+    keeps only `count: 3`, which was 3 before and after; the third used
+    `search_page("approved gamma")`, 0 before and 1 after, which is witnessed.
+    That flow is also the live proof of #94: the click landed on
+    `ref_f639:7` INSIDE a cross-origin frame and `query_elements` read `#o`
+    across all three frames at once.
+
+    **A STALE LEGEND LINE, FOUND IN PASSING AND NOT FIXED.** The frames listing
+    prints `(cross-origin-iframe) — contents not listed; screenshot +
+    coordinate clicks` and then, two lines below, lists the contents with
+    actionable refs (`act with ref f633:N`). #94 made that true and the legend
+    was not updated, so it sends an agent to the expensive route when a ref is
+    sitting there — and because the cross-origin block is appended AFTER the
+    main listing, a modest `max_chars` drops the block while KEEPING the line
+    that says it does not exist. Recorded rather than fixed: it is a third
+    change in one session and the first two have not had a live pass.
+
+    **NOT LIVE-VERIFIED, and both are owed the same reload.** The
+    `dismiss_dialog` race and the `target="_blank"` declaration were both
+    verified through the throwaway Chrome that `run_flows` launches — real
+    extension, real bridge, real op router — and neither has run in the user's
+    own browser.
+
+    Suites: 1863 checks. New — DD4–DD6 (the hang, all three FAILING against
+    the shipped op, DD5 reporting `["Page.enable"]` as the only command issued)
+    with DD7 the control, and ID10 (the declaration) with ID10b the control
+    that an element declaring nothing is still reported. The DD checks are
+    themselves BOUNDED, because against the shipped op the suite hung after DD3
+    and exited 0 with no summary — a crash names no check and reads as untested
+    rather than broken.
+
 
 ## Debugging starting points
 

@@ -1754,6 +1754,46 @@ const FIELDS3 = () => ([
       + "the token — a form submit announces ~85ms late, and sampling once "
       + "reads a fact that does not exist yet",
       r.ok && !/NO EFFECT/.test(String(r.result)), String(r.result).slice(0, 160));
+
+    // ID10: A CLICK THAT OPENS A TAB CHANGES NOTHING IN THE OPENER, and the
+    // guard called that NO EFFECT on every `target="_blank"` link on the web.
+    // Measured on the fixture's /lab/popup: the full warning while
+    // tabs_context showed the new tab open and ACTIVE. Worse than noise --
+    // NO EFFECT is FATAL to a recorded step with no postcondition (#72), and
+    // a step whose effect lands in a tab the flow does not own cannot have
+    // one, so any flow with such a link was unreplayable.
+    resetState();
+    setStubs({
+      _computerPoint: () => ({ x: 500, y: 356 }),
+      _hitTestPage: () => null,
+      _rectForPage: () => ({ x: 60, y: 40, w: 20, h: 20, visible: true }),
+      // Frozen opener AND the element declaring target="_blank" -- the exact
+      // live shape: the page genuinely does not move, and that is correct.
+      _clickEffectPage: () => ({ n: 100, txt: 1000, st: "", blank: true }),
+      _inputProbePage: () => true,
+    });
+    r = await callOp("computer",
+      { tabId: 1, action: "left_click", selector: "[mmid='5']" });
+    check("ID10 an element that DECLARES it opens elsewhere is not reported as "
+      + "a dead click — the opener not changing is the expected outcome",
+      r.ok && !/NO EFFECT/.test(String(r.result)), String(r.result).slice(0, 120));
+
+    // CONTROL. Without it, "never warn" would satisfy ID10 while deleting the
+    // guard #56 and #81 built. An element declaring NOTHING, on a page that
+    // did not move, is still the case this warning exists for.
+    resetState();
+    setStubs({
+      _computerPoint: () => ({ x: 500, y: 356 }),
+      _hitTestPage: () => null,
+      _rectForPage: () => ({ x: 60, y: 40, w: 20, h: 20, visible: true }),
+      _clickEffectPage: () => ({ n: 100, txt: 1000, st: "", blank: false }),
+      _inputProbePage: () => true,
+    });
+    r = await callOp("computer",
+      { tabId: 1, action: "left_click", selector: "[mmid='5']" });
+    check("ID10b CONTROL: an element declaring nothing, on a page that did not "
+      + "react, is STILL reported",
+      r.ok && /NO EFFECT/.test(String(r.result)), String(r.result).slice(0, 120));
   });
 
   await test("await_navigation waits on a FACT, and only while there is one", async () => {

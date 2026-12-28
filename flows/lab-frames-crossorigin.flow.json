@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "name": "lab-frames-crossorigin",
+  "origin": "http://127.0.0.1:8787",
+  "recorded_at": "2026-12-28T13:42:04",
+  "viewport": {
+    "width": 1504,
+    "height": 941
+  },
+  "lang": "en",
+  "require": {
+    "path": "/lab/frames",
+    "search": {
+      "pattern": "approved gamma",
+      "absent": true
+    },
+    "query": {
+      "selector": "button",
+      "count": 3
+    }
+  },
+  "steps": [
+    {
+      "name": "navigate",
+      "input": {
+        "url": "http://127.0.0.1:8787/lab/frames"
+      },
+      "on_fail": "ask"
+    },
+    {
+      "name": "computer",
+      "input": {
+        "action": "left_click"
+      },
+      "targets": {
+        "ref": {
+          "level": 1,
+          "desc": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Approve gamma"
+          },
+          "full": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Approve gamma",
+            "section": "iframe",
+            "under": "Frame gamma",
+            "near": ""
+          }
+        }
+      },
+      "expect": {
+        "search": {
+          "pattern": "approved gamma",
+          "min": 1,
+          "observed": 1
+        }
+      },
+      "on_fail": "ask",
+      "review": [
+        "require-absence: this flow STARTS by requiring that 'approved gamma' be absent. Nothing precedes a precondition, so no absence in one can be witnessed the way #64 witnesses a step's: a mistyped pattern is absent for ever and this check then passes for ever. Keep it if the emptiness is the starting state you meant; it was not dropped, because that is the only way to say so."
+      ]
+    }
+  ]
+}
