@@ -50,6 +50,7 @@ that have never been shown capable of coming out differently.
 | `audit_componentbench.py` | yes | Characterise ComponentBench (arXiv:2608.18307, COLM 2026) from its RELEASED DATA. |
 | `audit_descriptors.py` | — | Can a control be named by DECLARATIONS alone, uniquely and repeatably? |
 | `audit_detail_cost.py` | — | What does detail="full" cost, and did adding it make the DEFAULT more expensive? |
+| `audit_dialog_visibility.py` | yes | Does a native JS dialog still RENDER to the user when we enable the CDP |
 | `audit_disabled_gate.py` | yes | Is there a DECLARED link between a disabled button and the fields it gates? |
 | `audit_discrimination.py` | yes | DISCRIMINATION: can a READER tell two rows of the listing apart, at any stage? |
 | `audit_dom_quality.py` | — | Measure DOM-listing QUALITY (not just size) across the real site corpus. |
@@ -99,4 +100,4 @@ that have never been shown capable of coming out differently.
 
 ---
 
-72 probes, 28 with a selftest (39%).
+73 probes, 29 with a selftest (40%).

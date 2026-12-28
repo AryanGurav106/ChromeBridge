@@ -2071,14 +2071,59 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 >
 > **NOT SHIPPED, and it is a decision rather than effort.** The functional repair
 > is to enable the Page domain EARLIER, at attach, while nothing is blocking.
-> That cannot be done quietly: measured here, once the domain is on,
+> The objection was that this cannot be done quietly: once the domain is on,
 > `Page.javascriptDialogOpening` fires carrying the dialog's own type and text,
-> so **Chrome routes dialogs to the debugger client**. Enabling it tab-wide could
-> take a dialog away from the person sitting in front of it — which is far worse
-> than the bug. Two things are needed before anything is written: a HEADED
-> measurement of whether the native dialog still renders to the user with Page
-> enabled and no handler registered, and a decision on scope (all attached tabs,
-> or only tabs ChromeBridge itself created). Do not guess at either — #50.
+> so Chrome routes dialogs to the debugger client — and if it then STOPPED
+> drawing them, enabling tab-wide would take a dialog away from the person
+> sitting in front of it, which is far worse than the bug. The prior art pointed
+> that way: Puppeteer and Playwright both auto-dismiss by default.
+>
+> **THE OBJECTION IS REFUTED — MEASURED HEADED, 2026-12-28.** The native box
+> still renders, unchanged, and the user can still answer it.
+> `tools/audit_dialog_visibility.py`: headed Chrome for Testing, raw CDP over a
+> websocket so nothing else holds a Page session. The existing rigs cannot
+> answer this and that is why it went unmeasured for so long — headless Chrome
+> answers dialogs by itself, and Playwright both keeps Page enabled on every
+> page it owns AND auto-dismisses, so each would have replied with its own
+> behaviour. Visibility is decided by pixel difference against a no-dialog
+> baseline, in the region Chrome draws a tab-modal dialog into:
+>
+> | arm | held open | event fired | pixels vs baseline |
+> |---|---|---|---|
+> | CONTROL, no dialog | — | — | **0.00** |
+> | A, Page NOT enabled | yes | no | **111.64** |
+> | B, Page ENABLED (raw CDP) | yes | **yes** | **111.64** |
+> | C, Page ENABLED via **`chrome.debugger`** | yes | **yes** | **119.58** |
+>
+> **A and B are pixel-identical**, so enabling the domain changes the rendering
+> not at all: same box, same Cancel/OK, same dimmed page. **Arm C is the one
+> that decides it**, because ChromeBridge attaches with `chrome.debugger` and
+> not with a raw debugging port, which is a different client API — a throwaway
+> MV3 extension doing `attach` + `Page.enable` + `confirm()` gets the box on
+> screen, `event_fired=1` carrying the dialog's own text, and
+> `handleJavaScriptDialog SUCCEEDED`. The selftest is the firing proof: two
+> no-dialog frames read **0.00** against a dialog's **111.64**, so the detector
+> is shown reporting both states before any arm is believed.
+>
+> **So the design is far smaller than it looked.** Enable Page at attach, WATCH,
+> hand the agent the dialog's own text, and leave the human holding the box.
+> Nothing has to be re-surfaced in the side panel, and no hold-with-a-timeout is
+> needed to stop a tab freezing invisibly — the two things that made this look
+> like a feature rather than a fix.
+>
+> **STILL OPEN, and it is only the scope question:** all attached tabs, or only
+> tabs ChromeBridge itself created. An attach is already visible to the user
+> (Chrome's yellow "is debugging" bar), which argues for the former. **#12 bounds
+> it either way**: the attach is REFUSED outright on password-manager login
+> pages, so a dialog there stays a hard wall whatever is decided, and that
+> should be stated rather than discovered.
+>
+> **One run did NOT reproduce, and is recorded rather than explained** (#50). In
+> an early pass arm B auto-dismissed instead of holding — eval returned inside
+> 1.5s, no box. Five repeats interleaved against five Page-off controls then
+> came back **10/10 HELD**. The one difference in that pass is that the previous
+> tab had been closed with a live native dialog still up. One observation, not
+> chased, and the probe cleans up each arm's dialog so it cannot recur silently.
 >
 > **AND THE `no_dialog` ANSWER WAS FALSE ON EXACTLY THE TABS THAT NEEDED IT —
 > found by the live pass, 2026-12-28.** With Page never enabled, Chrome answers
@@ -2105,7 +2150,9 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 > `run_flows`/`Rig` path cannot hold a dialog open at all — measured: the same
 > click that times out in a real browser RETURNS there. That is also the
 > explanation for #90's "could not reproduce". The only place this is testable
-> is a real headed Chrome, by hand.
+> is a real headed Chrome — no longer BY HAND, since
+> `tools/audit_dialog_visibility.py` drives one and carries its own firing
+> proof, but still nothing the suites can run.
 >
 > **`handleJavaScriptDialog` genuinely REQUIRES the domain**, measured rather
 > than assumed: with Page never enabled it comes back a protocol error instead of
