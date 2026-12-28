@@ -510,6 +510,36 @@ async def main():
           bool(_died) and "exit code 3" in _died[-1]["text"],
           (_died[-1]["text"][:110] if _died else "no error event"))
 
+    # ---- the hub-exit notice ----------------------------------------------
+    # UNTESTED UNTIL NOW, which is how it went on naming the wrong recovery
+    # after the recovery changed. It is emitted from `_lifespan`'s finally
+    # block; no suite drives that, so the string drifted from the behaviour
+    # with nothing to catch it. A user found it by ignoring the advice.
+    import mcp_server as _ms
+
+    _res = _ms._hub_exit_notice("28664e5c-aaaa-bbbb-cccc-000000000000")
+    check("CH42 a resumable chat is told to send another message HERE, not to "
+          "start a new one — the fix made one route keep the conversation and "
+          "the other throw it away, and the notice named the thrower",
+          "HERE" in _res and "picks up where it left off" in _res
+          and "begin a fresh" not in _res, _res[:130])
+    check("CH43 ...and it says what New does, because that is the button the "
+          "old sentence sent people to",
+          "New starts a blank" in _res, _res[-80:])
+    _no = _ms._hub_exit_notice(None)
+    # NOT a control -- it FAILS ablated, because the shipped sentence is
+    # unconditional and so promises a resume to a chat that has none. It is the
+    # half of the fix that stops "always say it resumes" being enough.
+    check("CH44 a chat with no saved session is NOT promised a resume — the "
+          "list already marks that row unresumable and two of our own "
+          "surfaces must not disagree",
+          "cannot be reopened" in _no and "picks up where it left off" not in _no,
+          _no[:130])
+    check("CH45 CONTROL: both say the same thing about WHY the chat ended, so "
+          "the branch changes the recovery and not the diagnosis",
+          "owned the browser exited" in _res and "owned the browser exited" in _no,
+          f"{_res[:40]!r} / {_no[:40]!r}")
+
     # ---- serial by construction -------------------------------------------
     script = ROOT / "temp" / "_fake_chat_child.py"
     got2 = []
@@ -578,7 +608,9 @@ async def main():
           and irq[0].get("request", {}).get("subtype") == "interrupt",
           json.dumps(irq)[:120])
     check("CH31 CONTROL: the child is left ALIVE, because killing it would throw "
-          "away the conversation (--no-session-persistence means no resume)",
+          "away the live child and pay a respawn on every Stop (the original "
+          "reason, 'no resume', was reversed by #142 — the cost argument is "
+          "what survives)",
           alive_after is True)
     check("CH32 CONTROL: Stop while IDLE sends nothing and says so — a Stop "
           "that silently no-ops is indistinguishable from a broken one",

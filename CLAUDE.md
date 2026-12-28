@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1853 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1857 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1853 checks, ~190s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1857 checks, ~190s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13426,13 +13426,50 @@ granted in the side panel is refused with the same message the agent gets.
     fails against the ablated server with `resume=None`, which is the symptom
     verbatim.
 
-    **NOT VERIFIED: a chat created, switched away from, and resumed with its
-    memory intact has still not been driven end to end in a browser.** The
-    owner's test showed an agent correctly recalling two earlier turns, but
-    with one live child throughout -- which was already true before any of
-    this, and so demonstrates in-session memory rather than `--resume`.** The resume measurement is real and the suites are green, but
-    a chat created, switched away from, and genuinely resumed with its memory
-    intact is a live pass that has not been run.
+    **LIVE-VERIFIED 2026-12-28, and the notice it produced was the next
+    defect.** "remember the number 4471" -> `/mcp`, which kills the hub and the
+    chat child with it -> "what number did I give you?" in the SAME chat ->
+    **"You gave me 4471."** Not inferred: the `chat_msg` frame carries `text`
+    and `session_id` and NEVER the transcript, so the fresh child received one
+    sentence and nothing else -- `--resume` is the only route to that answer.
+    The panel had said the chat ended in between, so this is the dead-child
+    path rather than in-session memory, which is what the owner's earlier test
+    could not separate.
+
+    **AND THE SHUTDOWN NOTICE NAMED THE RECOVERY THAT THROWS THE CONVERSATION
+    AWAY.** It read *"Start a new one and send another message to begin a fresh
+    chat."* Before the resume fix both routes gave a blank child, so that cost
+    nothing; afterwards one route brings the conversation back and the other
+    discards it, and the sentence pointed at the one that discards it. The user
+    found it by IGNORING it. #33's class -- a message asserting a recovery that
+    is worse than the real one -- in a sentence I wrote, and the fix that made
+    it wrong is the one I shipped the hour before.
+    **It had no check of any kind**, because it is emitted from `_lifespan`'s
+    finally block and no suite drives that (#19/#30's untested link). Extracted
+    to a module-level `_hub_exit_notice` so a check can reach it at all -- #30's
+    lesson about `_content_rows` being untestable for its whole life purely for
+    being nested. Gated on the session id rather than promising unconditionally,
+    because a chat migrated from before sessions were persisted genuinely cannot
+    reopen and the list already marks that row `read only, cannot resume`; a
+    notice contradicting it would be two of our own surfaces disagreeing.
+
+    **AND THE FLAG'S JUSTIFICATION WAS LEFT STANDING IN THREE PLACES AFTER THE
+    FLAG WENT.** `docs/OPEN.md` item 2 still read **"No resume, deliberately"**
+    as an OPEN item for a feature built the previous day -- the stale-open-list
+    failure #23 names in as many words ("it sends the next reader to re-derive
+    something already done"). `interrupt()`'s docstring justified NOT using
+    `stop()` on the grounds that a kill is unrecoverable, which stopped being
+    true: **the conclusion survives and the reason does not**, so it now says
+    the real one (an interrupt keeps the LIVE child, where kill-then-resume
+    pays a respawn on every Stop). CH31's own text carried the same dead
+    argument. `background.js`'s migration comment is the one that is still
+    CORRECT -- it is past tense about legacy data, and that chat really did run
+    under the old flag.
+
+    **CH44 was labelled a CONTROL and is not** -- it FAILS ablated, because the
+    shipped sentence is unconditional and so promises a resume to a chat that
+    has none. Third time in three entries (#114, #139) that a check of mine has
+    needed this relabel. CH45 is the real control.
 
     Suites: 1,853 checks across 24. New — CL1–CL10 in `test_panel.py` (8 of 10
     FAIL against the pre-change extension; CL1 and CL10 pass in both arms as

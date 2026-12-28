@@ -278,12 +278,18 @@ class ChatSession:
     async def interrupt(self) -> bool:
         """End the turn in flight and KEEP the conversation. False if idle.
 
-        NOT `stop()`. That closes stdin and kills the child, and because the
-        child runs `--no-session-persistence` there is nothing to resume from
-        -- so a Stop button wired to it would silently throw away the context
-        the user is in the middle of. The whole point of stopping is usually to
-        say "not that, do this instead", which needs the next turn to remember
-        the last five.
+        NOT `stop()`. That closes stdin and kills the child. The whole point of
+        stopping is usually to say "not that, do this instead", which needs the
+        next turn to remember the last five.
+
+        THE ORIGINAL REASON HERE IS NOW FALSE AND THE CONCLUSION IS NOT. It
+        said a kill is unrecoverable because the child runs
+        `--no-session-persistence`; #142 reversed that flag, so a killed child
+        CAN be resumed and the context is no longer lost either way. What
+        survives the correction is cost: an interrupt keeps the live child, so
+        the next turn starts immediately, where kill-then-resume pays a process
+        spawn and a replay of the session on every Stop. Resume is the recovery
+        path for a child that died; it is not a reason to kill one on purpose.
 
         MEASURED rather than assumed, because the protocol is a compiled binary
         and could not be read (scratchpad probes `interrupt.py` / `irq2.py`):

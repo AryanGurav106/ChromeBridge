@@ -297,9 +297,8 @@ async def _lifespan(_server: FastMCP):
                 if bridge.connected:
                     await _chat_emit({
                         "kind": "error",
-                        "text": ("this chat has ended: the Claude Code session that "
-                                 "owned the browser exited. Start a new one and send "
-                                 "another message to begin a fresh chat."),
+                        "text": _hub_exit_notice(
+                            getattr(_CHAT["session"], "session_id", None)),
                     })
                     await _chat_emit({"kind": "done"})
             except Exception:
@@ -5113,6 +5112,34 @@ def _chat_allowed_tools() -> str:
     """
     return ",".join(f"mcp__chromebridge__{n}"
                     for n in sorted(mcp._tool_manager._tools))
+
+
+def _hub_exit_notice(session_id: Optional[str]) -> str:
+    """What to tell the panel when the hub exits under a live chat.
+
+    MODULE LEVEL so a check can reach it: this string is emitted from
+    `_lifespan`'s finally block, which no suite drives, and that is exactly how
+    it went on recommending the WRONG recovery after the recovery changed.
+
+    Before the resume fix both routes gave a blank child, so "start a new chat"
+    cost nothing. Now one route brings the conversation back and the other
+    throws it away -- and the notice named the one that throws it away. A user
+    proved it live by ignoring the advice: they sent another message into the
+    dead chat and got their number back. #33's class, in a sentence I wrote.
+
+    Gated on the id rather than promising unconditionally, because a chat
+    migrated from before sessions were persisted has none and genuinely cannot
+    reopen -- the list already marks that row `read only, cannot resume`, and a
+    notice contradicting it would be two of our own surfaces disagreeing.
+    """
+    head = ("this chat has ended: the Claude Code session that owned the "
+            "browser exited.")
+    if session_id:
+        return (f"{head} Start one and send another message HERE and this chat "
+                "picks up where it left off, with everything above it. "
+                "Pressing New starts a blank one instead.")
+    return (f"{head} This chat has no saved session, so it cannot be reopened "
+            "-- start a session and send a message to begin a fresh one.")
 
 
 async def _chat_emit(ev: dict) -> None:

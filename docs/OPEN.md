@@ -2053,22 +2053,28 @@ the edges, each with its evidence rather than a worry.
    typed in the panel reaches the chat child AND every terminal session. The
    panel now knows there is a chat, so it could address one — that is the work,
    and it is not done.
-2. **No resume, deliberately.** The child runs `--no-session-persistence`, so a
-   hub restart loses the conversation. The panel keeps the transcript (it is in
-   `chrome.storage.local` and survives), but the MODEL's context does not — the
-   next message starts a fresh session against a visible history, which reads
-   as amnesia. Persisting it means writing the user's conversation into
-   `~/.claude` without asking, and a stored session nothing resumes is a
-   half-contract (PRINCIPLES 14). Both halves or neither.
+2. ~~**No resume, deliberately.**~~ **BUILT 2026-12-27 (CLAUDE.md #142), and
+   LIVE-VERIFIED 2026-12-28.** `--no-session-persistence` is reversed, so a
+   panel chat is a real session that `claude --resume` lists in a terminal.
+   Both halves shipped together, which is what the old entry demanded: the id
+   is persisted AND the next message resumes it. The thing the old entry called
+   amnesia was real and was WORSE than it described — `_on_chat_message`
+   started the child with no resume, so a `/mcp` reconnect (the commonest death
+   by far) brought it back blank behind an unchanged transcript. Verified live:
+   "remember 4471" → `/mcp` → "what number did I give you?" in the same chat →
+   **4471**, and the frame carries only `text` and `session_id`, never the
+   transcript, so `--resume` is the only route to that answer.
 3. ~~**No Stop button.**~~ **BUILT 2026-12-27 (CLAUDE.md #139).** It sends a
    `control_request {subtype: interrupt}`, NOT `stop()`. Measured first,
    because the protocol is a compiled binary and could not be read: the child
    answers `control_response {subtype: success}`, the turn ends
    `error_during_execution`, the child stays ALIVE, and a token stated before
    an interrupted turn comes back after it on one `session_id`. So the
-   conversation survives, which is the whole point — killing the child would
-   throw it away, since `--no-session-persistence` means there is nothing to
-   resume. There is STILL deliberately no turn timeout: any number there would
+   conversation survives, which is the whole point. (That reasoning was
+   written when `--no-session-persistence` meant a kill was unrecoverable; #142
+   reversed the flag, so a kill is now survivable — an interrupt is still right
+   because it keeps the LIVE child and costs no respawn.) There is STILL
+   deliberately no turn timeout: any number there would
    be chosen rather than measured, and the honest control is a user action,
    which now exists.
 4. ~~**The tool line names the tool, not the outcome.**~~ **BUILT 2026-12-27
