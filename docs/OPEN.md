@@ -2035,7 +2035,7 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 
 ---
 
-### 26. `dismiss_dialog` could never clear a dialog `FIXED on the agent's own tabs — OWED A LIVE PASS`
+### 26. `dismiss_dialog` could never clear a dialog `FIXED and LIVE-VERIFIED on the agent's own tabs`
 > The one tool that exists to reach a page blocked by `alert()`/`confirm()`/
 > `prompt()` could not reach one, on any page, from the day it shipped. Found by
 > recording a flow against the fixture's own `/lab/confirm`: the click timed out
@@ -2142,14 +2142,32 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 > alone on purpose, where the old fast failure and its close-the-tab advice
 > still apply.
 >
-> **OWED A LIVE PASS** (PRINCIPLES 12). None of this has run in the user's own
-> Chrome; it is fixtured and ablated only. Two things to check there, and the
-> second is the one gap the headed measurement could NOT close: that a dialog
-> on an agent tab now clears, and that the box is still **answerable by hand**
-> — every arm above establishes that it is still DRAWN, and a rendered box that
-> ignored clicks would look identical in a screenshot. The Accessibility
-> permission needed to synthesise that click was not granted, so it takes a
-> human clicking Cancel once.
+> **LIVE-VERIFIED IN THE USER'S OWN CHROME, 2026-12-28**, after a reload and a
+> reconnect (worker 39s, `bridge_ms_total` reset, both staleness reads silent).
+> Against the fixture's `/lab/confirm` on a tab in the agent's group:
+>
+> | | |
+> |---|---|
+> | click on Delete | times out at 30s, as documented — the page is blocked |
+> | `sw_info`, 3.6ms later | `pageEnabled:[938257168]`, `openDialogs:[{type:"confirm", message:"Delete record?", ageSec:35}]` |
+> | the USER clicks Cancel | **the box answered and went away** |
+> | `sw_info` again | `openDialogs: []` — we were told, and did not keep a stale record |
+> | second dialog, `dismiss_dialog` | `Dismissed the dialog. It was a confirm asking "Delete record?".` |
+> | `read_page` after it | **answers** — the main thread is running again |
+> | `dismiss_dialog` on the clean tab | `no_dialog`, and now a two-source fact |
+>
+> **THE ONE GAP THE HEADED MEASUREMENT COULD NOT CLOSE IS CLOSED, and only a
+> human could close it.** Every arm of `audit_dialog_visibility.py` establishes
+> the box is still DRAWN; none establishes it is still ANSWERABLE, because a
+> rendered box that ignored clicks looks identical in a screenshot and the
+> Accessibility permission needed to synthesise the click was not granted. The
+> user clicked Cancel and the dialog went away. That also demonstrates the
+> close-tracking for free: Chrome reports `javascriptDialogClosed` however it
+> was closed, so answering it by hand clears our record too (DD12, live).
+>
+> **And this is the first time the tool has cleared a dialog DELIBERATELY.**
+> #143's one working run was "enable Page before the dialog" happening by
+> accident; this one was by design, and it named what it had answered.
 >
 > Checks: DD9–DD14 in `tools/test_ops.js`. Ablated three ways, each firing on
 > exactly its own checks — the fix removed (DD9, DD13), the SCOPE removed so it

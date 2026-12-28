@@ -13705,12 +13705,23 @@ granted in the side panel is refused with the same message the agent gets.
     argument for the narrow scope that no one made in advance); the tracker
     neutered (DD11, DD12, DD13, DD14).
 
-    **OWED A LIVE PASS, and the one gap the measurement could not close.**
-    Every arm establishes the box is still DRAWN. None establishes it is still
-    **answerable by hand** — a rendered box that ignored clicks would look
-    identical in a screenshot, and the Accessibility permission needed to
-    synthesise that click was not granted. It takes a human clicking Cancel
-    once. Also unexplained and NOT chased (#50): one early pass had arm B
+    **LIVE-VERIFIED, and the one gap the measurement could not close was
+    closed by a human.** In the user's own Chrome after a reload, on the
+    fixture's `/lab/confirm`: the click times out at 30s as documented, and
+    `sw_info` answers 3.6ms later with `pageEnabled:[938257168]` and
+    `openDialogs:[{type:"confirm", message:"Delete record?"}]` — the dialog's
+    own words, off a tab where every reading tool is dead. That is the thing
+    that did not exist before. Then `dismiss_dialog` cleared a second one and
+    SAID what it answered, `read_page` answered again straight after, and on
+    the clean tab `no_dialog` came back as the two-source fact it now is.
+    **The gap: every arm shows the box is DRAWN, none shows it is ANSWERABLE**
+    — a dead box looks identical in a screenshot, and the Accessibility
+    permission to synthesise a click was not granted. The user clicked Cancel
+    and it went away, which also demonstrated DD12 live: `openDialogs` went
+    empty, so answering by hand clears our record too. **First time this tool
+    has cleared a dialog DELIBERATELY** — #143's single working run was the
+    right ordering happening by accident.
+    Also unexplained and NOT chased (#50): one early pass had arm B
     auto-dismiss instead of holding; five repeats interleaved against five
     Page-off controls came back 10/10 HELD, and the one difference was a
     previous tab closed with a live dialog still up.
