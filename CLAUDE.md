@@ -112,7 +112,7 @@ ChromeBridge/
 │   └── utils/logger.py         # stderr logger (stdio-safe)
 │
 ├── tools/                      # SUITES (deterministic, offline) + PROBES (measurement)
-│   ├── run_tests.py            #   the runner — 24 suites, 1863 checks; --list is truth
+│   ├── run_tests.py            #   the runner — 24 suites, 1865 checks; --list is truth
 │   ├── README.md               #   per-suite inventory + groups + the test_gaps caveat
 │   ├── _extract.py             #   comment/string/regex-aware function slicer (shared)
 │   ├── capture_listings.py     #   SITES = the 106-site corpus definition (source of truth)
@@ -515,7 +515,7 @@ development: the project `.venv` (Python 3.12).
 ## Tests and CI
 
 ```powershell
-.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1863 checks, ~190s mac
+.venv\Scripts\python.exe tools\run_tests.py            # 24 suites, 1865 checks, ~190s mac
 .venv\Scripts\python.exe tools\run_tests.py --list     # the AUTHORITATIVE inventory
 .venv\Scripts\python.exe tools\run_tests.py --group unit   # browser-free only
 ```
@@ -13591,13 +13591,37 @@ granted in the side panel is refused with the same message the agent gets.
     that says it does not exist. Recorded rather than fixed: it is a third
     change in one session and the first two have not had a live pass.
 
-    **NOT LIVE-VERIFIED, and both are owed the same reload.** The
-    `dismiss_dialog` race and the `target="_blank"` declaration were both
-    verified through the throwaway Chrome that `run_flows` launches — real
-    extension, real bridge, real op router — and neither has run in the user's
-    own browser.
+    **LIVE-VERIFIED 2026-12-28, and the live pass found a THIRD defect that
+    was worse than the one it was checking.** The `target="_blank"` half holds
+    in both directions in the user's own Chrome: the link clicks clean while an
+    injected handler-less button on the same page STILL gets the warning. The
+    `dismiss_dialog` half dismissed a real `confirm()` — and the reason is the
+    finding: an earlier call on that same tab, made while nothing was blocking,
+    had enabled the Page domain successfully and it persisted. **That is the
+    only run in which this tool has ever worked end to end, and it is "enable
+    Page before the dialog" happening by accident** — which is the evidence for
+    the repair `OPEN.md` 26 says needs a decision.
+    **On a FRESH tab it instead told a confident lie.** Click timed out with
+    the dialog plainly up, the next page op timed out too — so the tab was
+    provably blocked — and `dismiss_dialog` answered *"No JavaScript dialog is
+    open on this tab… the page's main thread is blocked by something else (a
+    script loop)"*. With Page never enabled, Chrome answers
+    `handleJavaScriptDialog` with its OWN "No dialog is showing" wording, and
+    the op read that string as the fact. Worse than the hang it shipped
+    beside: it is the single answer this tool exists to give, and it sends the
+    reader after a loop that is not there. Gated on the enable having
+    succeeded — #77's rule, in a branch rather than a banner.
+    **AND NO HARNESS HERE CAN TEST IT.** Headless Chrome auto-dismisses JS
+    dialogs and Playwright holds its own CDP session with Page enabled, so the
+    `Rig` cannot keep one open at all: measured, the click that times out in a
+    real browser RETURNS there. That is also the explanation for #90's "could
+    not reproduce". DD8 carries it instead, failing against the ungated branch
+    with the live payload `{"dismissed":false,"no_dialog":true}`, with DD8b
+    passing both arms.
+    **Still owed a reload: the `no_dialog` gate itself**, which was written
+    after the browser it was found in had already been reloaded.
 
-    Suites: 1863 checks. New — DD4–DD6 (the hang, all three FAILING against
+    Suites: 1865 checks. New — DD4–DD6, DD8/DD8b (the hang, all three FAILING against
     the shipped op, DD5 reporting `["Page.enable"]` as the only command issued)
     with DD7 the control, and ID10 (the declaration) with ID10b the control
     that an element declaring nothing is still reported. The DD checks are

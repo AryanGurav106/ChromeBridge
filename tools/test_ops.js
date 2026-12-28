@@ -1515,6 +1515,34 @@ const FIELDS3 = () => ([
             && /reload[\s\S]*blocked by the same dialog/i.test(String(r.error)),
       String(r.error).slice(0, 150));
 
+    // DD8: "No dialog is showing" IS NOT A FACT WHEN THE DOMAIN IS NOT ON.
+    // Measured live, in a real Chrome, on a tab whose click had just timed
+    // out with a confirm() plainly up and whose NEXT page op also timed out:
+    // with Page never enabled Chrome answers with its own "No dialog is
+    // showing" wording, and this branch reported with confidence that a
+    // dialog was not the problem. Worse than the hang beside it -- it is the
+    // one answer the tool exists to give, and it sends the reader after a
+    // script loop that is not there.
+    resetState();
+    state.hangEnable = true;          // enable cannot return: dialog is up
+    state.noDialog = true;            // ...and Chrome says "No dialog is showing"
+    r = await _race(8000);
+    check("DD8 a 'no dialog' answer from a session where Page could NOT be "
+      + "enabled is reported as UNKNOWN, not as a fact — #77's rule, in the "
+      + "branch rather than in a banner",
+      !r.ok && /Page domain was not enabled/i.test(String(r.error)),
+      String(r.error || JSON.stringify(r.result)).slice(0, 130));
+
+    // CONTROL for DD8: when the enable DID succeed, Chrome's wording means
+    // exactly what it says, and that answer is the whole point of DD3.
+    resetState();
+    state.noDialog = true;
+    r = await _race(8000);
+    check("DD8b CONTROL: with the domain enabled, 'no dialog' is still "
+      + "reported as the FACT it is",
+      r.ok && r.result && r.result.no_dialog === true,
+      JSON.stringify(r.result || r.error));
+
     // CONTROL. Without this, "never await Page.enable at all" would satisfy
     // DD4-DD6 while quietly removing a call that genuinely works -- and is
     // genuinely REQUIRED, measured: with the domain never enabled the handle

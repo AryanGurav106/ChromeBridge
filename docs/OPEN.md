@@ -2080,6 +2080,33 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 > enabled and no handler registered, and a decision on scope (all attached tabs,
 > or only tabs ChromeBridge itself created). Do not guess at either — #50.
 >
+> **AND THE `no_dialog` ANSWER WAS FALSE ON EXACTLY THE TABS THAT NEEDED IT —
+> found by the live pass, 2026-12-28.** With Page never enabled, Chrome answers
+> `handleJavaScriptDialog` with its own **"No dialog is showing"** wording. The
+> op read that string as the FACT and reported, with confidence, that a dialog
+> was not what was blocking the tab — on a tab whose click had just timed out
+> with a `confirm()` plainly up, and whose NEXT page op also timed out, which
+> is what proved it blocked. Worse than the hang it shipped beside: it is the
+> one answer this tool exists to give, and it sent the reader after a script
+> loop that was not there. Now gated on the enable having succeeded (#77's
+> rule, in a branch rather than a banner); DD8 fails against the ungated
+> version with the live payload `{"dismissed":false,"no_dialog":true}`, DD8b
+> passes both arms.
+>
+> **THE SAME TAB ANSWERED CORRECTLY A MINUTE EARLIER, and that is the evidence
+> for the repair.** An earlier `dismiss_dialog` on that tab while nothing was
+> blocking had enabled the domain successfully, and it persisted — so when the
+> dialog later went up, the handle worked and the dialog was dismissed. That is
+> the only run in which this tool has ever worked end to end, and it is
+> "enable Page before the dialog" happening by accident.
+>
+> **NO HARNESS HERE CAN TEST THIS.** Headless Chrome auto-dismisses JS dialogs
+> and Playwright keeps its own CDP session with Page enabled on the tab, so the
+> `run_flows`/`Rig` path cannot hold a dialog open at all — measured: the same
+> click that times out in a real browser RETURNS there. That is also the
+> explanation for #90's "could not reproduce". The only place this is testable
+> is a real headed Chrome, by hand.
+>
 > **`handleJavaScriptDialog` genuinely REQUIRES the domain**, measured rather
 > than assumed: with Page never enabled it comes back a protocol error instead of
 > working. So "just drop the enable" is not available, and DD7 is the control

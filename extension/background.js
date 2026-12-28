@@ -17630,7 +17630,26 @@ async function handleOp({ id, op, params }) {
           // Chrome's own wording. Reported as a FACT rather than an error,
           // because "no dialog is showing" is the answer to the question the
           // caller asked -- it tells them the stall is something else.
-          if (/No dialog is showing/i.test(msg)) {
+          // THE no_dialog FACT IS ONLY A FACT WHEN THE DOMAIN WAS ENABLED.
+          // MEASURED LIVE, in the user's own Chrome, on a tab whose click had
+          // just timed out with a confirm() plainly up: with Page never
+          // enabled, Chrome answers handleJavaScriptDialog with its OWN
+          // "No dialog is showing" wording -- so this branch reported, with
+          // confidence, that a dialog was not what was blocking a tab that a
+          // following page op then proved was blocked.
+          //
+          // That is worse than the hang it was shipped beside: it is the one
+          // answer this tool exists to give, and it sent the reader off after
+          // a script loop that does not exist. #77's rule -- "I could not
+          // see" must never render as "there is nothing to see" -- applied to
+          // the branch rather than to a banner.
+          //
+          // The same tab answered CORRECTLY a minute earlier, because an
+          // earlier dismiss_dialog call on an UNBLOCKED page had enabled the
+          // domain and it persisted. That is also the evidence that enabling
+          // Page before the dialog is the functional repair (OPEN.md 26): it
+          // is the one run where this tool worked end to end.
+          if (/No dialog is showing/i.test(msg) && _enabled) {
             result = { dismissed: false, no_dialog: true };
           } else if (!_enabled) {
             // THE CAUSE IS KNOWN AND IS OURS, so say it instead of handing up
