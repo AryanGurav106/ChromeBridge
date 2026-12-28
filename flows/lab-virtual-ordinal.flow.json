@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "lab-virtual-ordinal",
+  "origin": "http://127.0.0.1:8787",
+  "recorded_at": "2026-12-28T13:10:22",
+  "viewport": {
+    "width": 1504,
+    "height": 941
+  },
+  "lang": "en",
+  "require": {
+    "path": "/lab/virtual?plain=1",
+    "query": {
+      "selector": "#vout",
+      "count": 1,
+      "text": "none selected"
+    }
+  },
+  "steps": [
+    {
+      "name": "navigate",
+      "input": {
+        "url": "http://127.0.0.1:8787/lab/virtual?plain=1"
+      },
+      "on_fail": "ask"
+    },
+    {
+      "name": "computer",
+      "input": {
+        "action": "left_click"
+      },
+      "targets": {
+        "ref": {
+          "level": 3,
+          "desc": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Select",
+            "section": "",
+            "under": "Virtual list",
+            "near": ""
+          },
+          "nth": 3,
+          "of": 10
+        }
+      },
+      "expect": {
+        "query": {
+          "selector": "#vout",
+          "count": 1,
+          "text": "selected REC-1003"
+        }
+      },
+      "on_fail": "ask",
+      "review": [
+        "unscoped: this step had to be disambiguated from similar elements, and none of what identifies it ('Select', 'Virtual list') appears in its assertions -- so they would also pass if the action landed on one of its neighbours. Assert something that names THIS record, not just that something changed",
+        "positional: ref is one of 10 controls that are identical in every declared field AND in their surroundings, so this step is pinned by POSITION alone — and it does not take a user to break it. A re-sort moves them; so does CHURN, a recency list that gains one row at the top and drops its oldest, which leaves the count and the order identical while every index shifts by one; and so does a VIRTUALISED list, where the crowd is the rendered WINDOW rather than the data, its size does not change when it scrolls, and therefore the composition check that catches a row being added or removed can never fire at all. Measured live on a 200-record window of ten: recorded REC-1003, replayed REC-1053, no refusal and no note. Measured on 20 frozen sites with a churn arm: the unwitnessed half bound to the WRONG element 100% of the time with 0% refusals. An inbox, an audit log or a Latest-invoices table churns between two CI runs on its own"
+      ]
+    }
+  ]
+}

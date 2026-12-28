@@ -17545,9 +17545,40 @@ async function handleOp({ id, op, params }) {
         const t = await resolveTab(params);
         await attachDebugger(t.id);
         const accept = !!(params && params.accept);
-        try {
-          await cdpSend(t.id, "Page.enable", {});
-        } catch (e) {}
+        // A try/catch BOUNDS AN ERROR, NOT A HANG, and this await is the
+        // reason the one tool built to reach a blocked page could never reach
+        // one. MEASURED with raw CDP, no extension, on this very fixture:
+        //
+        //   Page.enable, no dialog open ........ returns in 0.00s
+        //   Page.enable, dialog open ........... HANGS (>6s, never returns)
+        //   Page.handleJavaScriptDialog ........ returns in 0.01s and WORKS
+        //
+        // Page.enable is renderer-bound, so it queues behind the very thread
+        // the dialog is blocking. The op therefore spent its whole 30s budget
+        // on a command that cannot return, and never issued the one that
+        // would have worked. `Page.enable` occurs ONCE in this file -- here --
+        // so no other op had enabled the domain either: this was dead on its
+        // only use case from the day it shipped, on every page, always.
+        //
+        // The wait is BOUNDED rather than removed, because handleJavaScriptDialog
+        // genuinely REQUIRES the domain: measured, with Page never enabled it
+        // fails with a protocol error rather than working. So the enable is
+        // still attempted and still useful whenever it can return -- it just
+        // no longer spends the caller's entire budget proving it cannot.
+        //
+        // WHAT THIS DOES NOT FIX, deliberately: with the domain not already
+        // enabled, the handle below still fails -- fast and by name now,
+        // instead of after 30 silent seconds. The functional repair is to
+        // enable Page EARLIER, at attach, and that is not a one-line change
+        // but a behaviour decision about the user's own browser: measured
+        // here, `Page.javascriptDialogOpening` fires with the dialog's own
+        // text once the domain is on, so Chrome routes dialogs to the
+        // debugger client, and enabling it tab-wide could take a dialog away
+        // from the person sitting in front of it. docs/OPEN.md item 26.
+        const _enabled = await Promise.race([
+          cdpSend(t.id, "Page.enable", {}).then(() => true, () => false),
+          new Promise((r) => setTimeout(() => r(false), 1500)),
+        ]);
         try {
           await cdpSend(t.id, "Page.handleJavaScriptDialog", {
             accept: accept,
@@ -17562,6 +17593,23 @@ async function handleOp({ id, op, params }) {
           // caller asked -- it tells them the stall is something else.
           if (/No dialog is showing/i.test(msg)) {
             result = { dismissed: false, no_dialog: true };
+          } else if (!_enabled) {
+            // THE CAUSE IS KNOWN AND IS OURS, so say it instead of handing up
+            // a bare protocol error. The domain could not be enabled because
+            // the dialog was ALREADY blocking the renderer when we tried, and
+            // handleJavaScriptDialog requires it. Naming the one recovery that
+            // is verified -- close the tab -- rather than one that sounds
+            // plausible: a reload and a re-navigate are both page ops and are
+            // queued behind the same dialog.
+            throw new Error(
+              "cannot clear this dialog: the CDP Page domain was not enabled " +
+              "on this tab before the dialog opened, and enabling it now is " +
+              "itself queued behind the blocked page (measured: Page.enable " +
+              "returns in 0.00s normally and never returns while a dialog is " +
+              "up). Chrome refuses handleJavaScriptDialog without it. CLOSE " +
+              "THE TAB with tabs_close_mcp and reopen it -- a reload or a " +
+              "navigate is also a page op and is blocked by the same dialog. " +
+              "Underlying error: " + msg);
           } else {
             throw e;
           }

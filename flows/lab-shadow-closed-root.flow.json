@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "lab-shadow-closed-root",
+  "origin": "http://127.0.0.1:8787",
+  "recorded_at": "2026-12-28T13:13:37",
+  "viewport": {
+    "width": 1504,
+    "height": 941
+  },
+  "lang": "en",
+  "require": {
+    "path": "/lab/shadow",
+    "query": {
+      "selector": "#shadow-out",
+      "count": 1,
+      "text": "nothing yet"
+    }
+  },
+  "steps": [
+    {
+      "name": "navigate",
+      "input": {
+        "url": "http://127.0.0.1:8787/lab/shadow"
+      },
+      "on_fail": "ask"
+    },
+    {
+      "name": "computer",
+      "input": {
+        "action": "left_click"
+      },
+      "targets": {
+        "ref": {
+          "level": 1,
+          "desc": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Publish privately"
+          },
+          "full": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Publish privately",
+            "section": "",
+            "under": "Shadow",
+            "near": ""
+          }
+        }
+      },
+      "expect": {
+        "query": {
+          "selector": "#shadow-out",
+          "count": 1,
+          "text": "published from the closed root"
+        }
+      },
+      "on_fail": "ask"
+    }
+  ]
+}

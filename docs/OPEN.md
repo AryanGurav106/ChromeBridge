@@ -2035,6 +2035,67 @@ live (L8–L10). A terminal session still lands on the user's active tab, which 
 
 ---
 
+### 26. `dismiss_dialog` has never once cleared a dialog `MEASURED — NEEDS A DECISION`
+> The one tool that exists to reach a page blocked by `alert()`/`confirm()`/
+> `prompt()` could not reach one, on any page, from the day it shipped. Found by
+> recording a flow against the fixture's own `/lab/confirm`: the click timed out
+> at 30s as documented, and then **`dismiss_dialog` timed out at 30s too**.
+> CLAUDE.md #90 saw this once and recorded COULD NOT REPRODUCE, attributing it
+> to Playwright holding a competing CDP session. There was no Playwright here —
+> this was the user's own Chrome and the real extension.
+>
+> **The extension was fine throughout**: `sw_info` answered in 3.2ms, the tab was
+> `attached` and `inputReady`, and the timeout ring (#50) carried both stalls with
+> their ages. So the debugger session existed and the command was going out on it.
+>
+> **MEASURED with raw CDP and no extension**, on that same fixture page, because
+> the question is about Chrome rather than about us:
+>
+> | command | no dialog open | dialog open |
+> |---|---|---|
+> | `Page.enable` | returns in **0.00s** | ***HANGS*** (never returns) |
+> | `Page.handleJavaScriptDialog` | — | returns in **0.01s** and WORKS |
+>
+> `Page.enable` is renderer-bound, so it queues behind the very thread the dialog
+> is blocking. The op awaited it first, inside a `try/catch` — **and a try/catch
+> bounds an ERROR, not a HANG**. It therefore spent its entire budget on a
+> command that cannot come back and never issued the one that would have worked.
+> `grep -c '"Page.enable"'` over `background.js` returns **1**, and that one is
+> inside this op, so nothing else had ever enabled the domain either.
+>
+> **SHIPPED: the half that is provably safe.** The enable is now raced against
+> 1.5s and the handle is issued regardless, so a 30-second silent hang becomes a
+> fast failure that names our own cause and the one VERIFIED recovery (close the
+> tab — a reload and a navigate are page ops queued behind the same dialog, and
+> the message says so rather than offering them).
+>
+> **NOT SHIPPED, and it is a decision rather than effort.** The functional repair
+> is to enable the Page domain EARLIER, at attach, while nothing is blocking.
+> That cannot be done quietly: measured here, once the domain is on,
+> `Page.javascriptDialogOpening` fires carrying the dialog's own type and text,
+> so **Chrome routes dialogs to the debugger client**. Enabling it tab-wide could
+> take a dialog away from the person sitting in front of it — which is far worse
+> than the bug. Two things are needed before anything is written: a HEADED
+> measurement of whether the native dialog still renders to the user with Page
+> enabled and no handler registered, and a decision on scope (all attached tabs,
+> or only tabs ChromeBridge itself created). Do not guess at either — #50.
+>
+> **`handleJavaScriptDialog` genuinely REQUIRES the domain**, measured rather
+> than assumed: with Page never enabled it comes back a protocol error instead of
+> working. So "just drop the enable" is not available, and DD7 is the control
+> that stops a future fix taking it.
+>
+> **Consequence for item 19:** `/lab/confirm` is the one lab route that cannot
+> have a recorded flow yet. Its own docstring asks whether `dismiss_dialog`
+> survives the compile; that question is still unanswered, because the call has
+> never succeeded for the recorder to compile.
+>
+> Checks: DD4–DD6 in `tools/test_ops.js`, all three FAILING against the shipped
+> op — DD5 reports `["Page.enable"]`, the only command it ever issued — with DD7
+> passing in both arms. The checks are themselves BOUNDED, because against the
+> shipped op the suite hung after DD3 and exited 0 with no summary: a crash names
+> no check and reads as untested rather than broken.
+
 ### 25. The panel chat — what shipped, and the five things it cannot do `OPEN`
 
 Item 24's chat is built (`core/chat/session.py`, the hub wiring in

@@ -650,8 +650,20 @@ def lab_virtual(plain=False):
     record-text witness both feed on. With it the rows are distinguishable and
     the descriptor needs no ordinal; without it they are identical and the
     ordinal is all there is -- the two arms of the same page.
+
+    THE `vscroll` CHAOS FLAG IS WHAT MAKES THE HAZARD REPRODUCIBLE. A flow
+    cannot demonstrate this against itself: record at scroll 0 and the replay
+    scrolls the same amount and meets the same record, which passes and proves
+    nothing. The drift that bites is the LIST having moved between the
+    recording and the replay, so the fixture has to supply it -- the same job
+    `reorder`, `insert` and `remove` already do for the ordinary app. With it
+    on, the ten rows in the DOM are REC-1050..1059 where the recording saw
+    REC-1000..1009, while the crowd size, every tag, every role and every
+    label are byte-identical. That is precisely the state `len(hits) == of`
+    cannot see.
     """
     code = "" if plain else ("'<span>REC-' + (1000 + i) + '</span>'\n         + ")
+    vscroll = "true" if chaos("vscroll") else "false"
     return lab_shell("Virtual list", f"""
 <p class="sub">200 records, ten in the DOM at a time.</p>
 <div id="vp" style="height:300px;overflow:auto;border:1px solid #2a2a31" class="{rid()}">
@@ -677,6 +689,9 @@ def lab_virtual(plain=False):
       'selected REC-' + (1000 + Number(b.getAttribute('data-i')));
   }});
   render();
+  // The list starts 50 records down. Set BEFORE the first paint a replay can
+  // see, so there is no window in which the page looks un-drifted.
+  if ({vscroll}) {{ vp.scrollTop = 50 * H; render(); }}
 </script>""")
 
 

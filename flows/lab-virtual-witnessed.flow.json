@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "name": "lab-virtual-witnessed",
+  "origin": "http://127.0.0.1:8787",
+  "recorded_at": "2026-12-28T13:11:12",
+  "viewport": {
+    "width": 1504,
+    "height": 941
+  },
+  "lang": "en",
+  "require": {
+    "path": "/lab/virtual",
+    "query": {
+      "selector": "#vout",
+      "count": 1,
+      "text": "none selected"
+    }
+  },
+  "steps": [
+    {
+      "name": "navigate",
+      "input": {
+        "url": "http://127.0.0.1:8787/lab/virtual"
+      },
+      "on_fail": "ask"
+    },
+    {
+      "name": "computer",
+      "input": {
+        "action": "left_click"
+      },
+      "targets": {
+        "ref": {
+          "level": 3,
+          "desc": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Select",
+            "section": "",
+            "under": "Virtual list",
+            "near": "REC-1003 Select"
+          },
+          "full": {
+            "tag": "button",
+            "role": "",
+            "type": "",
+            "name": "Select",
+            "section": "",
+            "under": "Virtual list",
+            "near": "REC-1003 Select"
+          }
+        }
+      },
+      "expect": {
+        "query": {
+          "selector": "#vout",
+          "count": 1,
+          "text": "selected REC-1003"
+        }
+      },
+      "on_fail": "ask",
+      "review": [
+        "unscoped: this step had to be disambiguated from similar elements, and none of what identifies it ('Select', 'Virtual list', 'REC-1003 Select') appears in its assertions -- so they would also pass if the action landed on one of its neighbours. Assert something that names THIS record, not just that something changed"
+      ]
+    }
+  ]
+}

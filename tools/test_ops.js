@@ -289,6 +289,21 @@ const chromeMock = {
       if (method === "Page.handleJavaScriptDialog" && state.noDialog) {
         throw new Error("No dialog is showing");
       }
+      // A BLOCKING DIALOG, MODELLED HONESTLY. Page.enable is renderer-bound
+      // and so queues behind the very thread the dialog is blocking -- it
+      // does not ERROR, it never settles, which is the whole reason a
+      // try/catch around it bounded nothing. A stub that threw instead would
+      // be the "test stubs that share your assumptions" trap: the old code
+      // would have passed it.
+      if (method === "Page.enable" && state.hangEnable) {
+        return new Promise(() => {});
+      }
+      // Chrome refuses the handle outright when the domain is not on --
+      // measured, not supposed: with Page never enabled it comes back a
+      // protocol error rather than working.
+      if (method === "Page.handleJavaScriptDialog" && state.enableRequired) {
+        throw new Error("Protocol error (Page.handleJavaScriptDialog): Not allowed");
+      }
       return {};
     },
     onDetach: { addListener: () => {} },
@@ -427,6 +442,8 @@ function resetState() {
   state.navStalls = false;
   state.redirectTo = null;
   state.noDialog = false;
+  state.hangEnable = false;
+  state.enableRequired = false;
   state.navSeq = {};
   state.titleFallback = false;
   state.titleArrivesAfter = 0;
@@ -1449,6 +1466,66 @@ const FIELDS3 = () => ([
       + "look like the same stall it exists to diagnose",
       r.ok && r.result && r.result.no_dialog === true && !r.result.dismissed,
       JSON.stringify(r.result || r.error));
+
+    // DD4-DD6: THE AWAIT THAT MADE THIS TOOL DEAD ON ITS ONLY USE CASE.
+    // Page.enable is renderer-bound, so behind a blocking dialog it never
+    // returns -- measured with raw CDP on the /lab/confirm fixture: 0.00s
+    // with no dialog, HUNG past 6s with one, while handleJavaScriptDialog
+    // answered in 0.01s throughout. The op awaited the first and so never
+    // issued the second, spending its whole 30s budget on a command that
+    // cannot come back. `Page.enable` occurs ONCE in background.js -- in this
+    // op -- so nothing else had enabled the domain: dead always, everywhere.
+    resetState();
+    state.hangEnable = true;          // Page.enable never settles
+    const _t0 = Date.now();
+    // BOUNDED HERE TOO, because the regression this guards against hangs the
+    // HARNESS: against the shipped op this suite stopped dead after DD3 and
+    // exited 0, printing no summary. run_tests.py catches that as a `?` in
+    // the CHECKS column, which is loud but names no check -- and a crash
+    // reading as "untested" rather than "broken" is the shape that cost four
+    // checks earlier today. With the race, a reintroduction FAILS BY NAME.
+    const _race = (ms) => Promise.race([
+      callOp("dismiss_dialog", { tabId: 1 }),
+      new Promise((res) => setTimeout(() => res({ ok: false, error: "HUNG" }), ms)),
+    ]);
+    r = await _race(8000);
+    const _ms = Date.now() - _t0;
+    check("DD4 a Page.enable that never returns does not take the whole call "
+      + "with it — a try/catch bounds an ERROR, not a HANG, and that is why "
+      + "the one tool built to reach a blocked page could never reach one",
+      String(r.error) !== "HUNG", `after ${_ms}ms: ${JSON.stringify(r.error || r.result)}`);
+    check("DD5 ...and handleJavaScriptDialog is still ISSUED — bounding the "
+      + "wait is worth nothing if the command that works is skipped too",
+      callLog.some((e) => e.kind === "cdp" &&
+                   e.method === "Page.handleJavaScriptDialog"),
+      JSON.stringify(callLog.filter((e) => e.kind === "cdp").map((e) => e.method)));
+
+    resetState();
+    state.hangEnable = true;
+    state.enableRequired = true;      // Chrome refuses the handle without it
+    r = await _race(8000);
+    check("DD6 ...and when Chrome then refuses the handle, the message names "
+      + "OUR cause and the one VERIFIED recovery — a reload and a navigate are "
+      + "page ops queued behind the same dialog, so neither is offered",
+      !r.ok && /Page domain was not enabled/i.test(String(r.error))
+            && /tabs_close_mcp/.test(String(r.error))
+            // It NAMES reload and navigate -- to rule them OUT. Asserting the
+            // word is absent was this check's own first version and it was
+            // wrong: saying which recovery does not work is the point.
+            && /reload[\s\S]*blocked by the same dialog/i.test(String(r.error)),
+      String(r.error).slice(0, 150));
+
+    // CONTROL. Without this, "never await Page.enable at all" would satisfy
+    // DD4-DD6 while quietly removing a call that genuinely works -- and is
+    // genuinely REQUIRED, measured: with the domain never enabled the handle
+    // fails with a protocol error rather than succeeding.
+    resetState();
+    r = await callOp("dismiss_dialog", { tabId: 1 });
+    check("DD7 CONTROL: on an ordinary page Page.enable is still issued and "
+      + "still awaited, and the dialog is still cleared",
+      r.ok && r.result && r.result.dismissed === true &&
+      callLog.some((e) => e.kind === "cdp" && e.method === "Page.enable"),
+      JSON.stringify(callLog.filter((e) => e.kind === "cdp").map((e) => e.method)));
   });
 
   await test("a click the page never received is not reported as a click", async () => {
